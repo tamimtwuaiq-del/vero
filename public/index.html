@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VERO — افحص موقعك قبل الإطلاق</title>
+<meta name="description" content="VERO تفحص موقعك تقنياً وأمنياً وقانونياً قبل الإطلاق للسوق السعودي، مع تقرير واضح لكل ملاحظة.">
+<link rel="icon" href="/assets/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Blaka&family=Outfit:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<div class="c-glow" id="cGlow"></div><div class="c-ring" id="cRing"></div><div class="c-dot" id="cDot"></div>
+
+<!-- ===== حركة البداية ===== -->
+<div id="intro" aria-hidden="true">
+  <div class="ibeams"></div>
+  <div class="ilogo" id="ilogo">
+    <img class="l-letters" src="/assets/logo.png" alt="">
+    <img class="l-check" src="/assets/logo.png" alt="">
+  </div>
+  <div class="itag blaka">افحص قبل أن تُطلق</div>
+  <button class="skip" id="skip" type="button">تخطي</button>
+</div>
+
+<!-- ===== الشريط العلوي ===== -->
+<nav class="nav" id="nav">
+  <a href="#home" class="brand" id="brand" aria-label="VERO الرئيسية"><img src="/assets/logo.png" alt="VERO"></a>
+  <div class="pill" id="pill"><i></i>
+    <a href="#services">الخدمات</a><a href="#how">كيف تعمل</a><a href="#plans">الباقات</a><a href="#faq">الأسئلة</a>
+  </div>
+  <div class="acts">
+    <span class="guest"><button class="link" data-open="login" type="button">تسجيل الدخول</button><button class="btn w" data-open="signup" type="button">ابدأ مجاناً</button></span>
+    <span class="member"><a class="btn w" href="#dashboard">لوحتي</a><button class="link" id="logout" type="button">خروج</button></span>
+  </div>
+</nav>
+
+<!-- ===== الصفحة الرئيسية ===== -->
+<main id="home-view">
+  <header class="hero" id="home">
+    <div class="aurora" aria-hidden="true"><b></b><b></b><b></b></div>
+    <div class="grid-bg" aria-hidden="true"></div>
+    <div class="spot" id="spot" aria-hidden="true"></div>
+    <div class="floaters" id="floaters" aria-hidden="true">
+      <span data-d="1.2" style="top:24%;right:9%;--c:var(--brand)"><i>SSL سليمة</i></span>
+      <span data-d="-.9" style="top:30%;left:8%;--c:var(--critical)"><i>ينقص رقم السجل التجاري</i></span>
+      <span data-d=".7" style="bottom:20%;right:12%;--c:#F0A020"><i>زمن التحميل 2.4 ث</i></span>
+      <span data-d="-1.4" style="bottom:16%;left:14%;--c:var(--brand)"><i>سياسة الخصوصية ✓</i></span>
+    </div>
+    <div class="hin" id="hin">
+      <h1 class="split" id="heroH1"><span class="sw">أطلق موقعك وأنت مطمئن</span><br><span class="blaka shine">قبل الإطلاق، لا بعده</span></h1>
+      <p class="sub">فحص تقني وأمني وقانوني يكشف المشاكل والمخالفات قبل ما يشوفها عملاؤك، مع تقرير واضح وطريقة إصلاح لكل ملاحظة.</p>
+      <form class="scanbar" id="heroForm">
+        <label for="heroUrl" class="sr">رابط موقعك</label>
+        <input id="heroUrl" dir="ltr" placeholder="your-store.sa" autocomplete="url" inputmode="url">
+        <button class="btn w magnet" type="submit">افحص مجاناً</button>
+      </form>
+      <div class="typer" aria-hidden="true">vero scan <b id="typer"></b><i></i></div>
+      <div class="mouse" aria-hidden="true"></div>
+    </div>
+  </header>
+
+  <div class="stage"><div class="mock" id="mock">
+    <div class="bar"><i></i><i></i><i></i><span dir="ltr">vero.sa/dashboard</span></div>
+    <div class="mbody"><div class="scanline" aria-hidden="true"></div>
+      <div class="card ring-card">
+        <div class="rw"><svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="50" class="trk"/><circle cx="60" cy="60" r="50" class="arc" id="demoArc"/></svg>
+        <div class="ring-num nums" id="demoNum">0</div></div>
+        <div class="muted">مؤشر الجاهزية</div>
+      </div>
+      <div class="card demo-list" id="demoList">
+        <div class="row"><span>الاتصال الآمن HTTPS</span><span class="chip pass">سليم</span></div>
+        <div class="row"><span>زمن تحميل الصفحة</span><span class="chip medium">متوسط</span></div>
+        <div class="row"><span>ترويسات الأمان</span><span class="chip critical">حرج</span></div>
+        <div class="row"><span>رقم السجل التجاري</span><span class="chip critical">حرج</span></div>
+        <div class="row"><span>سياسة الاسترجاع</span><span class="chip note">ملاحظة</span></div>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="marquee" aria-hidden="true"><div class="mtrack" id="mtrack">
+    <span>شهادة SSL</span><span>ترويسات الأمان</span><span>السجل التجاري</span><span>سياسة الخصوصية</span><span>الاسترجاع والاستبدال</span><span>الرقم الضريبي</span><span>سرعة التحميل</span><span>الروابط المكسورة</span><span>التوافق مع الجوال</span><span>التوثيق في المركز السعودي للأعمال</span><span>المحتوى المختلط</span><span>ملفات الارتباط</span>
+  </div></div>
+
+  <div class="stats">
+    <div class="stat reveal"><b class="nums" data-count="40" data-suffix="+">0</b><span class="muted">نقطة فحص في الفحص الشامل</span></div>
+    <div class="stat reveal"><b class="nums" data-count="12">0</b><span class="muted">صفحة نزحفها من موقعك</span></div>
+    <div class="stat reveal"><b class="nums" data-count="60" data-suffix=" ث">0</b><span class="muted">تقريباً لتقرير الفحص الأساسي</span></div>
+    <div class="stat reveal"><b class="nums" data-count="29">0</b><span class="muted">ريال فقط للفحص الشامل</span></div>
+  </div>
+
+  <section class="sec" id="services">
+    <div class="head reveal"><h2>ماذا نفحص في موقعك؟</h2><p class="lead">أربع طبقات فحص مصمّمة للمواقع السعودية والمواقع التي تستهدف السوق السعودي.</p></div>
+    <div class="cards">
+      <article class="svc reveal tilt"><span class="num nums">1</span><div class="ico"><svg viewBox="0 0 24 24"><path d="M4 17l6-6 4 4 6-8"/><path d="M14 7h6v6"/></svg></div><h3>الفحص التقني</h3><p>السرعة، الروابط المكسورة، التوافق مع الجوال، أساسيات محركات البحث ودعم العربية.</p></article>
+      <article class="svc reveal tilt"><span class="num nums">2</span><div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div><h3>الفحص الأمني</h3><p>شهادة SSL، ترويسات الأمان، الحماية من التضمين، وكشف إصدارات البرامج.</p></article>
+      <article class="svc reveal tilt"><span class="num nums">3</span><div class="ico"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/></svg></div><h3>المتطلبات السعودية</h3><p>السجل التجاري والتوثيق، سياسة الخصوصية، الاسترجاع والاستبدال، والرقم الضريبي.</p></article>
+      <article class="svc reveal tilt"><span class="num nums">4</span><div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5z"/></svg></div><h3>مساعد ذكي</h3><p>يشرح كل نتيجة بلغة بسيطة ويجيب عن أسئلتك حول طريقة الإصلاح.</p></article>
+    </div>
+  </section>
+
+  <section class="sec" id="how">
+    <div class="head reveal"><h2>ثلاث خطوات فقط</h2></div>
+    <div class="steps" id="steps">
+      <div class="track"><b id="trackFill"></b></div>
+      <div class="step reveal"><span class="dot nums">1</span><h3>أنشئ حسابك</h3><p>بريدك فقط، ورمز تحقق يصلك على الإيميل.</p></div>
+      <div class="step reveal"><span class="dot nums">2</span><h3>أدخل رابط موقعك</h3><p>نفحصه فوراً من خوادمنا خلال ثوانٍ.</p></div>
+      <div class="step reveal"><span class="dot nums">3</span><h3>أصلح وأطلق</h3><p>تقرير مرتّب حسب الخطورة مع طريقة إصلاح كل ملاحظة.</p></div>
+    </div>
+  </section>
+
+  <section class="sec" id="plans">
+    <div class="head reveal"><h2>الباقات</h2><p class="lead">ابدأ مجاناً، وانتقل للفحص الشامل عندما تكون جاهزاً للإطلاق.</p></div>
+    <div class="plans">
+      <div class="plan reveal tilt">
+        <h3>الفحص الأساسي</h3>
+        <div class="price blaka">مجاني</div>
+        <ul><li>فحص تقني مبدئي</li><li>اكتشاف الأخطاء والمشكلات الظاهرة</li><li>تقرير مختصر بالنتائج</li></ul>
+        <button class="btn g" data-start type="button">ابدأ مجاناً</button>
+      </div>
+      <div class="plan hot reveal tilt">
+        <span class="badge">الأكثر طلباً</span>
+        <h3>الفحص الشامل</h3>
+        <div class="price"><span class="nums">29</span> <small>ر.س / للفحص</small></div>
+        <ul><li>فحص أمني وتقني أوسع</li><li>فحص المتطلبات القانونية والتجارية السعودية</li><li>تقرير تفصيلي بالمخالفات والملاحظات</li><li>مساعد ذكاء اصطناعي يشرح النتائج</li></ul>
+        <button class="btn w" data-full type="button">اطلب الفحص الشامل</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="faq">
+    <div class="head reveal"><h2>أسئلة شائعة</h2></div>
+    <div class="faq reveal">
+      <details><summary>هل الفحص يأثر على موقعي؟</summary><p>لا. الفحص الأساسي يقرأ الصفحات مثل أي زائر عادي، بدون أي محاولة اختراق أو ضغط على الخادم.</p></details>
+      <details><summary>كم يستغرق الفحص؟</summary><p>الفحص الأساسي يأخذ عادة أقل من دقيقة حسب سرعة موقعك.</p></details>
+      <details><summary>هل يلزم أن يكون الموقع منشوراً؟</summary><p>نعم، يجب أن يكون الموقع متاحاً على الإنترنت. لا نفحص العناوين الداخلية أو الخاصة.</p></details>
+      <details><summary>هل أقدر أوقف الرسائل الإعلانية؟</summary><p>أكيد. كل رسالة فيها رابط إلغاء اشتراك، وتقدر توقفها من إعدادات لوحتك.</p></details>
+    </div>
+  </section>
+
+  <section class="cta reveal">
+    <h2>موقعك جاهز للإطلاق؟ <span class="blaka shine">تأكد الآن</span></h2>
+    <p>الفحص الأساسي مجاني، ويأخذ أقل من دقيقة.</p>
+    <button class="btn magnet" data-start type="button">ابدأ الفحص المجاني</button>
+  </section>
+
+  <footer class="foot"><img src="/assets/logo.png" alt="VERO" class="flogo"><p>فحص المواقع قبل الإطلاق — المملكة العربية السعودية</p></footer>
+</main>
+
+<!-- ===== لوحة التحكم ===== -->
+<main id="dash-view" hidden>
+  <div class="dash">
+    <div class="dhead">
+      <div><h1 class="hi">أهلاً <span id="uname"></span></h1><p class="muted">اكتب رابط موقعك وابدأ الفحص الأساسي المجاني.</p></div>
+      <label class="switch"><input type="checkbox" id="mkPref"><span></span>أرسلوا لي نصائح وعروض كل يومين</label>
+    </div>
+    <form class="scanbar wide" id="dashForm">
+      <label for="dashUrl" class="sr">رابط موقعك</label>
+      <input id="dashUrl" dir="ltr" placeholder="your-store.sa" inputmode="url">
+      <button class="btn w" type="submit">افحص الآن</button>
+    </form>
+    <div id="scanArea"></div>
+    <section class="history"><h2>فحوصاتك السابقة</h2><div id="history" class="hist"></div></section>
+  </div>
+</main>
+
+<!-- ===== نافذة الدخول / التسجيل ===== -->
+<div class="modal" id="authModal" hidden>
+  <div class="mbox" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <button class="x" data-close type="button" aria-label="إغلاق">×</button>
+    <div class="mart" aria-hidden="true"><svg viewBox="0 0 400 90"><path d="M10 75 C120 75 180 20 390 18" class="dash-path"/></svg><img src="/assets/logo.png" alt=""></div>
+
+    <!-- تسجيل -->
+    <form class="pane" id="pSignup" novalidate>
+      <h2 id="authTitle">أنشئ حسابك</h2>
+      <p class="muted">خطوة واحدة ونبدأ فحص موقعك.</p>
+      <div class="f"><label for="sName">الاسم</label><input id="sName" autocomplete="name" required></div>
+      <div class="f"><label for="sEmail">البريد الإلكتروني</label><input id="sEmail" type="email" dir="ltr" autocomplete="email" required></div>
+      <div class="f"><label for="sPass">كلمة المرور</label><input id="sPass" type="password" dir="ltr" autocomplete="new-password" required><div class="meter"><b id="meter"></b></div><small class="muted" id="meterTxt">8 أحرف على الأقل وفيها رقم</small></div>
+      <label class="chk"><input type="checkbox" id="sTerms"> أوافق على الشروط وسياسة الخصوصية</label>
+      <label class="chk"><input type="checkbox" id="sMk" checked> أرسلوا لي نصائح وعروضاً على الإيميل كل يومين (تقدر تلغيها بأي وقت)</label>
+      <p class="err" role="alert"></p>
+      <button class="btn w full" type="submit">إنشاء الحساب</button>
+      <p class="alt">عندك حساب؟ <button class="link" type="button" data-pane="pLogin">سجّل الدخول</button></p>
+    </form>
+
+    <!-- دخول -->
+    <form class="pane" id="pLogin" novalidate hidden>
+      <h2>أهلاً من جديد</h2>
+      <p class="muted">سنرسل لك رمز تحقق على إيميلك بعد كلمة المرور.</p>
+      <div class="f"><label for="lEmail">البريد الإلكتروني</label><input id="lEmail" type="email" dir="ltr" autocomplete="email" required></div>
+      <div class="f"><label for="lPass">كلمة المرور</label><input id="lPass" type="password" dir="ltr" autocomplete="current-password" required></div>
+      <p class="err" role="alert"></p>
+      <button class="btn w full" type="submit">متابعة</button>
+      <p class="alt"><button class="link" type="button" data-pane="pForgot">نسيت كلمة المرور؟</button> · <button class="link" type="button" data-pane="pSignup">حساب جديد</button></p>
+    </form>
+
+    <!-- نسيت -->
+    <form class="pane" id="pForgot" novalidate hidden>
+      <h2>استعادة كلمة المرور</h2>
+      <p class="muted">اكتب بريدك وسنرسل لك رمزاً.</p>
+      <div class="f"><label for="fEmail">البريد الإلكتروني</label><input id="fEmail" type="email" dir="ltr" autocomplete="email" required></div>
+      <p class="err" role="alert"></p>
+      <button class="btn w full" type="submit">أرسل الرمز</button>
+      <p class="alt"><button class="link" type="button" data-pane="pLogin">رجوع</button></p>
+    </form>
+
+    <!-- الرمز -->
+    <form class="pane" id="pOtp" novalidate hidden>
+      <h2>أدخل رمز التحقق</h2>
+      <p class="muted">أرسلنا رمزاً من 6 أرقام إلى <b dir="ltr" id="otpEmail"></b></p>
+      <div class="otp" id="otpBoxes" dir="ltr"></div>
+      <div class="f" id="newPassWrap" hidden><label for="newPass">كلمة المرور الجديدة</label><input id="newPass" type="password" dir="ltr" autocomplete="new-password"></div>
+      <p class="err" role="alert"></p>
+      <button class="btn w full" type="submit">تأكيد</button>
+      <p class="alt"><button class="link" type="button" id="resend" disabled>إعادة الإرسال</button> · <button class="link" type="button" id="changeEmail">تغيير البريد</button></p>
+      <p class="muted small">ما وصلك؟ تأكد من مجلد الرسائل غير المرغوبة.</p>
+    </form>
+
+    <!-- نجاح -->
+    <div class="pane done" id="pDone" hidden>
+      <svg viewBox="0 0 80 80" class="okmark" aria-hidden="true"><circle cx="40" cy="40" r="36"/><path d="M24 41 l11 11 l21 -24"/></svg>
+      <h2>تم التحقق</h2><p class="muted">جاري فتح لوحتك…</p>
+    </div>
+  </div>
+</div>
+
+<!-- ===== نافذة الدفع (Moyasar) ===== -->
+<div class="modal" id="payModal" hidden>
+  <div class="mbox pay" role="dialog" aria-modal="true" aria-labelledby="payTitle">
+    <button class="x" data-close type="button" aria-label="إغلاق">×</button>
+    <div class="pane">
+      <h2 id="payTitle">الفحص الشامل</h2>
+      <div class="sum">
+        <div><span class="muted">الموقع</span><b dir="ltr" id="payUrl"></b></div>
+        <div><span class="muted">المبلغ</span><b><span class="nums" id="payAmt"></span> ر.س</b></div>
+      </div>
+      <ul class="incl"><li>زحف حتى 12 صفحة من موقعك</li><li>فحص أمني وتقني أعمق</li><li>المتطلبات القانونية والتجارية السعودية بالتفصيل</li></ul>
+      <p class="testnote" id="testNote" hidden>وضع التجربة: لن يُخصم أي مبلغ حقيقي.</p>
+      <div class="mysr-form"></div>
+      <p class="err" role="alert" id="payErr"></p>
+      <p class="muted small" style="text-align:center">الدفع الآمن عبر Moyasar — مدى، Visa، Mastercard، STC Pay</p>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>

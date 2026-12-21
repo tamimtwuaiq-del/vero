@@ -1,0 +1,17 @@
+{
+  "name": "vero",
+  "version": "0.1.0",
+  "private": true,
+  "description": "VERO — فحص المواقع السعودية قبل الإطلاق",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "dev": "node --watch --env-file-if-exists=.env server/index.js",
+    "marketing:now": "node --env-file-if-exists=.env server/marketing.js --now"
+  },
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "nodemailer": "^6.9.16"
+  }
+}
