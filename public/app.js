@@ -10,7 +10,14 @@ async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ ok: false, error: 'خطأ في الاتصال بالخادم.' }));
   if (!j.ok) { const e = new Error(j.error || 'حدث خطأ.'); e.status = r.status; throw e; }
+  if (j.demo) setTimeout(() => showDemo(j.demo), 400);
   return j;
+}
+function showDemo(code) {
+  let d = $('#demoCode'); if (!d) { d = document.createElement('div'); d.id = 'demoCode'; d.className = 'democode'; document.body.append(d); }
+  d.innerHTML = `<b>نسخة تجريبية</b> — رمز التحقق: <span class="nums">${code}</span><button type="button" aria-label="إغلاق">×</button>`;
+  d.querySelector('button').onclick = () => d.remove();
+  const boxes = $$('#otpBoxes input'); if (boxes.length) $('#otpBoxes input').focus();
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 3200); }
 

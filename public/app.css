@@ -297,3 +297,7 @@ h2{font-size:clamp(32px,4.4vw,52px)}
 @media(max-width:860px){.pill{display:none}.mbody,.result{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.track{display:none}.acts .link{font-size:15px}.btn{padding:0 18px}.floaters{display:none}}
 @media(max-width:420px){.otp input{width:42px;height:54px;font-size:22px}.guest .link{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.reveal,.wd,.row,.plan li{opacity:1!important;transform:none!important;filter:none!important}#intro{display:none}.c-dot,.c-ring{display:none}}
+
+.democode{position:fixed;top:84px;left:50%;transform:translateX(-50%);z-index:95;display:flex;align-items:center;gap:12px;background:var(--brand);color:#03140D;padding:8px 10px 8px 18px;border-radius:999px;font-size:17px;box-shadow:0 10px 40px rgba(0,226,165,.4);animation:pop .4s var(--ease)}
+.democode .nums{font-size:22px;letter-spacing:.15em}
+.democode button{border:0;background:rgba(0,0,0,.15);width:30px;height:30px;border-radius:50%;cursor:pointer;font:18px system-ui}

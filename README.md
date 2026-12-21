@@ -43,3 +43,15 @@ npm start                   # http://localhost:3000
 
 ## المرحلة القادمة
 - المساعد الذكي (يحتاج مفتاح API).
+
+## رابط شغّال على الإنترنت (Render)
+1. شغّل `رفع-على-GitHub.ps1` (كليك يمين > Run with PowerShell): يرفع المشروع على GitHub ويفتح صفحة Render.
+2. في Render: سجّل دخولك بحساب GitHub ← **Deploy Blueprint**. الإعدادات كلها في `render.yaml`.
+3. بعد 3–5 دقائق يصير عندك رابط مثل `https://vero-xxxx.onrender.com` ترسله لأي أحد.
+
+ملاحظات الخطة المجانية:
+- السيرفر ينام بعد 15 دقيقة بدون زوار، وأول فتح بعدها يأخذ حوالي 50 ثانية.
+- قاعدة البيانات (الحسابات والفحوصات) تُمسح عند كل نشر جديد. للإطلاق الحقيقي: خطة مدفوعة مع Disk على `/opt/render/project/src/data`.
+- **وضع التجربة** (`DEMO_SHOW_CODE=1`): لأن الإيميل غير مُعد، رمز التحقق يظهر أعلى الصفحة بدل الإيميل.
+  للإطلاق الحقيقي: من Render > Environment أضف `SMTP_HOST` و`SMTP_USER` و`SMTP_PASS` و`MAIL_FROM` واحذف `DEMO_SHOW_CODE`.
+- مفاتيح Moyasar تُضاف من نفس المكان: `MOYASAR_PUBLISHABLE_KEY` و`MOYASAR_SECRET_KEY`.

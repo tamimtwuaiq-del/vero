@@ -9,7 +9,9 @@
     "dev": "node --watch --env-file-if-exists=.env server/index.js",
     "marketing:now": "node --env-file-if-exists=.env server/marketing.js --now"
   },
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=24"
+  },
   "dependencies": {
     "express": "^4.21.2",
     "nodemailer": "^6.9.16"

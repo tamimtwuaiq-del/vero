@@ -1,0 +1,17 @@
+# استضافة VERO على Render (https://render.com) — تُقرأ تلقائياً عند النشر.
+services:
+  - type: web
+    name: vero
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/config
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # نسخة تجريبية: رمز التحقق يظهر في الصفحة طالما SMTP غير مُعد.
+      # عند الإطلاق الحقيقي: أضف SMTP_* ثم احذف هذا السطر.
+      - key: DEMO_SHOW_CODE
+        value: "1"
+      # مفاتيح SMTP و Moyasar تضيفها لاحقاً من لوحة Render > Environment (انظر README).

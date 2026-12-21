@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db } from './db.js';
-import { send, otpEmail, verifyMail, mailReady, layout } from './mail.js';
+import { send, otpEmail, verifyMail, mailReady, layout, APP_URL } from './mail.js';
 import { scan, normalizeUrl } from './scan.js';
 import { startMarketing } from './marketing.js';
 import { createOrder, processPayment, retryFull, payReady, payMode, PRICE } from './payments.js';
@@ -11,6 +11,7 @@ import { createOrder, processPayment, retryFull, payReady, payMode, PRICE } from
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1); // خلف بروكسي الاستضافة (Render): عنوان الزائر الحقيقي وحدود الطلبات
 app.use(express.json({ limit: '20kb' }));
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
@@ -47,6 +48,8 @@ const fail = (res, status, msg, extra = {}) => res.status(status).json({ ok: fal
 
 // ---------- رموز التحقق ----------
 const OTP_TTL = 10 * 60 * 1000, RESEND_GAP = 60 * 1000;
+// وضع العرض: بدون SMTP يظهر الرمز في الصفحة بدل الإيميل (للتجربة فقط — أطفئه عند الإطلاق الحقيقي)
+const DEMO = !mailReady && process.env.DEMO_SHOW_CODE === '1';
 
 async function issueOtp(user, purpose) {
   const last = db.prepare('SELECT created_at FROM otps WHERE email = ? AND purpose = ? ORDER BY id DESC LIMIT 1').get(user.email, purpose);
@@ -59,7 +62,7 @@ async function issueOtp(user, purpose) {
     .run(user.email, purpose, sha(`${user.email}:${purpose}:${code}`), now() + OTP_TTL, now());
   const m = otpEmail(user.name, code, purpose);
   await send(user.email, m.subject, m.html, m.text);
-  return { sent: true };
+  return { sent: true, demo: DEMO ? code : undefined };
 }
 
 function consumeOtp(email, purpose, code) {
@@ -77,7 +80,7 @@ const SESSION_TTL = 30 * 24 * 3600 * 1000;
 function startSession(res, userId) {
   const token = crypto.randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?,?,?)').run(sha(token), userId, now() + SESSION_TTL);
-  res.append('Set-Cookie', `vero=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL / 1000}${process.env.APP_URL?.startsWith('https') ? '; Secure' : ''}`);
+  res.append('Set-Cookie', `vero=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL / 1000}${APP_URL.startsWith('https') ? '; Secure' : ''}`);
 }
 function getToken(req) { return (req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith('vero='))?.slice(5); }
 function auth(req, res, next) {
@@ -106,7 +109,7 @@ app.post('/api/signup', async (req, res) => {
   else db.prepare('INSERT INTO users (name, email, pass_hash, marketing, unsub_token, created_at) VALUES (?,?,?,?,?,?)')
     .run(name, email, hashPass(pass), mk, crypto.randomBytes(18).toString('base64url'), now());
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-  try { const r = await issueOtp(user, 'verify'); res.json({ ok: true, email, purpose: 'verify', wait: r.wait }); }
+  try { const r = await issueOtp(user, 'verify'); res.json({ ok: true, email, purpose: 'verify', wait: r.wait, demo: r.demo }); }
   catch (e) { console.error('[mail]', e.message); fail(res, 502, 'تعذّر إرسال الإيميل، تأكد من البريد وحاول مرة ثانية.'); }
 });
 
@@ -116,7 +119,7 @@ app.post('/api/login', async (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   if (!user || !checkPass(pass, user.pass_hash)) return fail(res, 401, 'البريد أو كلمة المرور غير صحيحة.');
   const purpose = user.verified ? 'login' : 'verify';
-  try { const r = await issueOtp(user, purpose); res.json({ ok: true, email, purpose, wait: r.wait }); }
+  try { const r = await issueOtp(user, purpose); res.json({ ok: true, email, purpose, wait: r.wait, demo: r.demo }); }
   catch (e) { console.error('[mail]', e.message); fail(res, 502, 'تعذّر إرسال الإيميل، حاول مرة ثانية.'); }
 });
 
@@ -137,7 +140,7 @@ app.post('/api/resend', async (req, res) => {
   if (limited(`send:${req.ip}`, 8, 3600_000)) return fail(res, 429, 'طلبات كثيرة، حاول بعد قليل.');
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   if (!user) return res.json({ ok: true });
-  try { const r = await issueOtp(user, purpose); res.json({ ok: true, wait: r.wait }); }
+  try { const r = await issueOtp(user, purpose); res.json({ ok: true, wait: r.wait, demo: r.demo }); }
   catch { fail(res, 502, 'تعذّر إرسال الإيميل.'); }
 });
 
@@ -145,8 +148,8 @@ app.post('/api/forgot', async (req, res) => {
   const email = cleanEmail(req.body.email);
   if (limited(`send:${req.ip}`, 8, 3600_000)) return fail(res, 429, 'طلبات كثيرة، حاول بعد قليل.');
   const user = db.prepare('SELECT * FROM users WHERE email = ? AND verified = 1').get(email);
-  if (user) { try { await issueOtp(user, 'reset'); } catch { } }
-  res.json({ ok: true, email, purpose: 'reset' }); // نفس الرد دائماً حتى لا نكشف وجود الحساب
+  let demo; if (user) { try { demo = (await issueOtp(user, 'reset')).demo; } catch { } }
+  res.json({ ok: true, email, purpose: 'reset', demo }); // نفس الرد دائماً حتى لا نكشف وجود الحساب
 });
 
 app.post('/api/reset', (req, res) => {
@@ -259,6 +262,7 @@ app.use('/api', (req, res) => fail(res, 404, 'غير موجود.'));
 const port = Number(process.env.PORT || 3000);
 app.listen(port, async () => {
   console.log(`\nVERO يعمل على http://localhost:${port}`);
+  if (DEMO) console.log('[demo] وضع العرض مفعّل: رموز التحقق تظهر في الصفحة.');
   if (!mailReady) console.log('[mail] تنبيه: SMTP غير مُعد في .env — الرموز ستظهر هنا في الطرفية بدل الإيميل.');
   else console.log(await verifyMail() ? '[mail] SMTP جاهز ✓' : '[mail] SMTP مُعد لكن الاتصال فشل — راجع القيم في .env');
   console.log(payReady ? `[pay] Moyasar جاهز (${payMode === 'live' ? 'حقيقي' : 'وضع التجربة'}) — السعر ${PRICE / 100} ر.س` : '[pay] تنبيه: مفاتيح Moyasar غير موجودة في .env — زر الدفع معطّل.');

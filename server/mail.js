@@ -2,7 +2,7 @@ import nodemailer from 'nodemailer';
 
 const { SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, MAIL_FROM } = process.env;
 export const mailReady = Boolean(SMTP_HOST && SMTP_USER && SMTP_PASS);
-export const APP_URL = (process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/$/, '');
+export const APP_URL = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/$/, '');
 
 const transport = mailReady
   ? nodemailer.createTransport({

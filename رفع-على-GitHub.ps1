@@ -30,4 +30,9 @@ $url = "https://github.com/$login/vero"
 Set-Clipboard $url
 Write-Host ""
 Write-Host "تم! الرابط (انسخته لك):  $url" -ForegroundColor Green
+Write-Host ""
+Write-Host "الخطوة الأخيرة للرابط الشغال: سيفتح Render الآن." -ForegroundColor Green
+Write-Host "سجّل دخولك في Render بحساب GitHub، ثم اضغط Deploy Blueprint وانتظر 3-5 دقائق."
+Write-Host "بعدها رابط المنصة يكون مثل: https://vero-xxxx.onrender.com"
+Start-Process "https://render.com/deploy?repo=$url"
 Read-Host "اضغط Enter للإغلاق"
