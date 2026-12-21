@@ -1,10 +1,12 @@
 import nodemailer from 'nodemailer';
 
-const { SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, MAIL_FROM } = process.env;
-export const mailReady = Boolean(SMTP_HOST && SMTP_USER && SMTP_PASS);
+const { SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, MAIL_FROM, BREVO_API_KEY, MAIL_FROM_EMAIL, MAIL_FROM_NAME } = process.env;
+// Brevo يرسل عبر HTTPS (منفذ 443) — يعمل على خطة Render المجانية التي تحجب منافذ SMTP
+const brevoReady = Boolean(BREVO_API_KEY && MAIL_FROM_EMAIL);
+export const mailReady = brevoReady || Boolean(SMTP_HOST && SMTP_USER && SMTP_PASS);
 export const APP_URL = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/$/, '');
 
-const transport = mailReady
+const transport = mailReady && !brevoReady
   ? nodemailer.createTransport({
       host: SMTP_HOST,
       port: Number(SMTP_PORT || 465),
@@ -13,13 +15,38 @@ const transport = mailReady
     })
   : null;
 
+async function brevoSend(to, subject, html, text) {
+  const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({
+      sender: { email: MAIL_FROM_EMAIL, name: MAIL_FROM_NAME || 'VERO' },
+      to: [{ email: to }], subject, htmlContent: html, textContent: text
+    })
+  });
+  if (!r.ok) {
+    const msg = await r.text().catch(() => '');
+    console.error('[mail] Brevo error', r.status, msg.slice(0, 300));
+    throw new Error('MAIL_SEND_FAILED');
+  }
+  return r.json();
+}
+
 export async function verifyMail() {
+  if (brevoReady) {
+    try {
+      const r = await fetch('https://api.brevo.com/v3/account', { headers: { 'api-key': BREVO_API_KEY, accept: 'application/json' } });
+      if (!r.ok) console.error('[mail] Brevo key check failed:', r.status);
+      return r.ok;
+    } catch (e) { console.error('[mail] Brevo unreachable:', e.message); return false; }
+  }
   if (!transport) return false;
   try { await transport.verify(); return true; }
   catch (e) { console.error('[mail] SMTP verify failed:', e.message); return false; }
 }
 
 export async function send(to, subject, html, text) {
+  if (brevoReady) return brevoSend(to, subject, html, text);
   if (!transport) {
     console.log(`\n[mail:dev] SMTP غير مُعد — الرسالة لم تُرسل فعلياً\n  إلى: ${to}\n  الموضوع: ${subject}\n  ${text}\n`);
     return { dev: true };

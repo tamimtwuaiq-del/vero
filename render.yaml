@@ -10,8 +10,15 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
-      # نسخة تجريبية: رمز التحقق يظهر في الصفحة طالما SMTP غير مُعد.
-      # عند الإطلاق الحقيقي: أضف SMTP_* ثم احذف هذا السطر.
+      # الوضع التجريبي مُطفأ: رمز التحقق يُرسل فعلياً إلى البريد.
       - key: DEMO_SHOW_CODE
-        value: "1"
-      # مفاتيح SMTP و Moyasar تضيفها لاحقاً من لوحة Render > Environment (انظر README).
+        value: "0"
+      # الإرسال عبر Brevo (HTTPS) لأن خطة Render المجانية تحجب منافذ SMTP.
+      # تُدخل قيمها من لوحة Render > Environment.
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM_EMAIL
+        sync: false
+      - key: MAIL_FROM_NAME
+        value: VERO
+      # مفاتيح Moyasar تضيفها لاحقاً من لوحة Render > Environment (انظر README).
