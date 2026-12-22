@@ -24,6 +24,15 @@ export function createOrder(userId, url) {
   };
 }
 
+// طلب مجاني لحساب المالك (OWNER_EMAILS): يشغّل الفحص الشامل مباشرة بدون دفع
+export function ownerOrder(userId, url) {
+  const id = crypto.randomUUID();
+  db.prepare("INSERT INTO orders (id, user_id, url, amount, currency, status, pay_method, created_at) VALUES (?,?,?,0,?,'paid','owner',?)")
+    .run(id, userId, url, CURRENCY, Date.now());
+  runFull(id);
+  return { orderId: id, free: true };
+}
+
 async function fetchPayment(id) {
   if (!/^[0-9a-f-]{36}$/i.test(String(id))) throw new Error('BAD_PAYMENT_ID');
   const r = await fetch(`https://api.moyasar.com/v1/payments/${id}`, {

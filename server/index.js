@@ -7,7 +7,7 @@ import { aiReady } from './ai.js';
 import { send, otpEmail, verifyMail, mailReady, layout, APP_URL } from './mail.js';
 import { scan, normalizeUrl } from './scan.js';
 import { startMarketing } from './marketing.js';
-import { createOrder, processPayment, retryFull, payReady, payMode, PRICE } from './payments.js';
+import { createOrder, ownerOrder, processPayment, retryFull, payReady, payMode, PRICE } from './payments.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = express();
@@ -51,6 +51,9 @@ const fail = (res, status, msg, extra = {}) => res.status(status).json({ ok: fal
 const OTP_TTL = 10 * 60 * 1000, RESEND_GAP = 60 * 1000;
 // وضع العرض: بدون SMTP يظهر الرمز في الصفحة بدل الإيميل (للتجربة فقط — أطفئه عند الإطلاق الحقيقي)
 const DEMO = !mailReady && process.env.DEMO_SHOW_CODE === '1';
+// حسابات المالك: فحص شامل مجاني. معطّل في وضع العرض لأن أي شخص يستطيع فيه التسجيل ببريد غيره.
+const OWNERS = new Set((process.env.OWNER_EMAILS || '').split(',').map(cleanEmail).filter(Boolean));
+const isOwner = u => !DEMO && OWNERS.has(u.email);
 
 async function issueOtp(user, purpose) {
   const last = db.prepare('SELECT created_at FROM otps WHERE email = ? AND purpose = ? ORDER BY id DESC LIMIT 1').get(user.email, purpose);
@@ -198,6 +201,11 @@ app.post('/api/scan', auth, async (req, res) => {
 app.get('/api/config', (req, res) => res.json({ ok: true, pay: payReady, price: PRICE, mode: payMode }));
 
 app.post('/api/orders', auth, (req, res) => {
+  if (isOwner(req.user)) {
+    let u; try { u = normalizeUrl(req.body.url); } catch { return fail(res, 400, 'الرابط غير صحيح.'); }
+    if (limited(`owner:${req.user.id}`, 10, 3600_000)) return fail(res, 429, 'وصلت حد الفحوصات الشاملة لهذه الساعة (10).');
+    return res.json({ ok: true, ...ownerOrder(req.user.id, u.href) });
+  }
   if (!payReady) return fail(res, 503, 'بوابة الدفع غير مُعدّة بعد.');
   let u; try { u = normalizeUrl(req.body.url); } catch { return fail(res, 400, 'اكتب رابط موقع صحيح أولاً.'); }
   if (limited(`order:${req.user.id}`, 20, 3600_000)) return fail(res, 429, 'طلبات كثيرة، حاول بعد قليل.');

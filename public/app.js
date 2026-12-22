@@ -310,6 +310,7 @@ async function openPay(url) {
   if (!me) { sessionStorage.setItem('veroUrl', url); return openAuth('signup'); }
   let o;
   try { o = await api('/api/orders', { url }); } catch (x) { return toast(x.message); }
+  if (o.free) { me && ($('#dash-view').hidden ? (location.hash = '#dashboard') : 0); return watchOrder(o.orderId, true); }
   $('#payUrl').textContent = new URL(/^https?:/i.test(url) ? url : 'https://' + url).host;
   $('#payAmt').textContent = AR((o.amount / 100).toFixed(o.amount % 100 ? 2 : 0));
   $('#testNote').hidden = o.mode !== 'test';
@@ -336,16 +337,20 @@ async function afterPayment() {
   if (!oid && !fail) return;
   history.replaceState(null, '', '/#dashboard');
   if (fail) return toast('لم يكتمل الدفع: ' + fail);
+  watchOrder(oid);
+}
+// يتابع الفحص الشامل حتى يجهز. free: حساب المالك بدون دفع
+async function watchOrder(oid, free) {
   const area = $('#scanArea');
   area.innerHTML = `<div class="card scanning"><svg viewBox="0 0 80 80" class="okmark" aria-hidden="true"><circle cx="40" cy="40" r="36"/><path d="M24 41 l11 11 l21 -24"/></svg>
-    <div class="stageTxt">تم الدفع بنجاح ✓</div><div class="muted" id="fstg">نبدأ الفحص الشامل لموقعك… ننزّل ملفاته ونحللها، قد يأخذ عدة دقائق</div><div class="radar"></div></div>`;
+    <div class="stageTxt">${free ? 'بدأ الفحص الشامل' : 'تم الدفع بنجاح ✓'}</div><div class="muted" id="fstg">ننزّل ملفات موقعك ونحللها، قد يأخذ عدة دقائق</div><div class="radar"></div></div>`;
   for (let i = 0; i < 270; i++) {
     try {
       const r = await api('/api/orders/' + oid);
-      if (r.order.status === 'done' && r.result) { showResult(r.result); loadHistory(); toast('أرسلنا إيصال الدفع على إيميلك'); return; }
+      if (r.order.status === 'done' && r.result) { showResult(r.result); loadHistory(); toast(free ? 'جهز التقرير الشامل' : 'أرسلنا إيصال الدفع على إيميلك'); return; }
       if (r.order.status === 'scan_failed') {
-        area.innerHTML = `<div class="card scanning"><div class="stageTxt">تعذّر إكمال الفحص الشامل.</div><p class="muted">دفعتك محفوظة، أعد المحاولة بدون دفع.</p><button class="btn w" type="button" id="retryFull">أعد الفحص</button></div>`;
-        $('#retryFull').onclick = async () => { await api(`/api/orders/${oid}/retry`, {}).catch(x => toast(x.message)); history.replaceState(null, '', `/?order=${oid}#dashboard`); afterPayment(); };
+        area.innerHTML = `<div class="card scanning"><div class="stageTxt">تعذّر إكمال الفحص الشامل.</div><p class="muted">${free ? 'أعد المحاولة.' : 'دفعتك محفوظة، أعد المحاولة بدون دفع.'}</p><button class="btn w" type="button" id="retryFull">أعد الفحص</button></div>`;
+        $('#retryFull').onclick = async () => { await api(`/api/orders/${oid}/retry`, {}).catch(x => toast(x.message)); watchOrder(oid, free); };
         return;
       }
     } catch (x) { if (x.status === 404) return toast(x.message); }
