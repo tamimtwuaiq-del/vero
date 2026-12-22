@@ -372,11 +372,18 @@ export async function fullScan(input) {
   items.push(...(review.findings || []));
   const { findings, corrections, ...ai } = review;
 
-  const weight = { critical: 10, medium: 5, note: 1.5, pass: 0 };
-  const score = Math.max(0, Math.round(100 - items.reduce((s, i) => s + weight[i.level], 0)));
+  const score = fullScore(items);
   const counts = { critical: 0, medium: 0, note: 0, pass: 0 };
   items.forEach(i => counts[i.level]++);
   const order = { critical: 0, medium: 1, note: 2, pass: 3 };
   items.sort((a, b) => order[a.level] - order[b.level]);
   return { ...base, full: true, score, counts, items, legalLocked: 0, pages: pages.length, files: manifest(pages, files), filesTotal: pages.length + total, ai, at: Date.now() };
+}
+
+// ملاحظات الذكاء تختلف قليلاً بين فحص وآخر، فنضع سقفاً لخصمها حتى تبقى الدرجة ثابتة وعادلة
+const AI_CAP = 15;
+export function fullScore(items) {
+  const weight = { critical: 10, medium: 5, note: 1.5, pass: 0 };
+  const sum = list => list.reduce((s, i) => s + weight[i.level], 0);
+  return Math.max(0, Math.round(100 - sum(items.filter(i => !i.ai)) - Math.min(AI_CAP, sum(items.filter(i => i.ai)))));
 }
