@@ -338,8 +338,8 @@ async function afterPayment() {
   if (fail) return toast('لم يكتمل الدفع: ' + fail);
   const area = $('#scanArea');
   area.innerHTML = `<div class="card scanning"><svg viewBox="0 0 80 80" class="okmark" aria-hidden="true"><circle cx="40" cy="40" r="36"/><path d="M24 41 l11 11 l21 -24"/></svg>
-    <div class="stageTxt">تم الدفع بنجاح ✓</div><div class="muted" id="fstg">نبدأ الفحص الشامل لموقعك… قد يأخذ دقيقة</div><div class="radar"></div></div>`;
-  for (let i = 0; i < 90; i++) {
+    <div class="stageTxt">تم الدفع بنجاح ✓</div><div class="muted" id="fstg">نبدأ الفحص الشامل لموقعك… ننزّل ملفاته ونحللها، قد يأخذ عدة دقائق</div><div class="radar"></div></div>`;
+  for (let i = 0; i < 270; i++) {
     try {
       const r = await api('/api/orders/' + oid);
       if (r.order.status === 'done' && r.result) { showResult(r.result); loadHistory(); toast('أرسلنا إيصال الدفع على إيميلك'); return; }
@@ -366,7 +366,7 @@ $('#mkPref').addEventListener('change', async e => {
 });
 $('#dashForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#dashUrl').value.trim(); if (v) runScan(v); });
 
-const STAGES = ['نتصل بموقعك…', 'نفحص شهادة SSL…', 'نقرأ ترويسات الأمان…', 'نقيس سرعة التحميل…', 'نتحقق من الروابط…', 'نجهّز التقرير…'];
+const STAGES = ['نتصل بموقعك…', 'نفحص شهادة SSL…', 'نقرأ ترويسات الأمان…', 'نقيس سرعة التحميل…', 'نتحقق من الروابط…', 'ننزّل ملفات الموقع ونقرأها…', 'نجهّز التقرير…'];
 async function runScan(url) {
   const area = $('#scanArea'), btn = $('#dashForm button');
   btn.disabled = true;
@@ -378,11 +378,22 @@ async function runScan(url) {
 }
 
 const LV = { critical: 'حرج', medium: 'متوسط', note: 'ملاحظة', pass: 'سليم' };
+const EV = e => e ? `<div class="ev"><div class="evf" dir="ltr">${esc(e.file)}${e.line ? `:${AR(e.line)}` : ''}</div><code dir="auto">${esc(e.quote)}</code></div>` : '';
+const REFS = a => a?.length ? `<div class="refs">المرجع: ${a.map(x => `<a href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.t)}</a>`).join('، ')}</div>` : '';
+const SZ = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+const AIF = { full: 'قرأه الذكاء الاصطناعي', part: 'قرأ الذكاء الاصطناعي أوله' };
+const aiCard = a => !a ? '' : a.status === 'ok' ? `<div class="card aibox"><div class="aih"><span class="chip pass">تحليل الذكاء الاصطناعي</span><span class="muted">${esc(a.siteType)}</span></div>
+  <p>${esc(a.summary)}</p>${a.priorities.length ? `<b>ابدأ بهذه:</b><ol>${a.priorities.map(p => `<li>${esc(p)}</li>`).join('')}</ol>` : ''}
+  <div class="muted small">قرأ ${AR(a.read)} ملف من موقعك، وكل ملاحظة تحققنا أن دليلها موجود فعلاً في الملف.</div></div>`
+  : `<div class="card aibox muted">${a.status === 'failed' ? 'تعذّر تحليل الذكاء الاصطناعي لهذا الفحص. باقي النتائج كاملة.' : 'تحليل الذكاء الاصطناعي غير مفعّل حالياً. النتائج التالية من الفحص الآلي.'}</div>`;
+const fileCard = r => !r.files?.length ? '' : `<details class="card fbox"><summary>الملفات التي قرأناها من الموقع <span class="nums">${AR(r.files.length)}</span></summary>
+  ${r.filesTotal > r.files.length ? `<div class="muted small">من أصل ${AR(r.filesTotal)} ملف تستدعيه الصفحات.</div>` : ''}
+  ${r.files.map(f => `<div class="frow"><span dir="ltr">${esc(f.name)}</span><span class="nums small muted">${f.status || '—'} · ${SZ(f.size)}</span>${AIF[f.ai] ? `<span class="chip pass">${AIF[f.ai]}</span>` : ''}</div>`).join('')}</details>`;
 function showResult(r) {
   const groups = [...new Set(r.items.map(i => i.group))];
   const list = groups.map(g => `<div class="grp">${esc(g)}</div>` + r.items.filter(i => i.group === g).map(i => `
-    <details class="item"><summary><span>${esc(i.title)}</span><span class="chip ${i.level}">${LV[i.level]}</span></summary>
-    <div class="det">${esc(i.detail)}${i.fix ? `<div class="fix">الحل: ${esc(i.fix)}</div>` : ''}</div></details>`).join('')).join('');
+    <details class="item"><summary><span>${esc(i.title)}${i.ai ? ' <i class="aitag">ذكاء اصطناعي</i>' : ''}</span><span class="chip ${i.level}">${LV[i.level]}</span></summary>
+    <div class="det">${esc(i.detail)}${EV(i.ev)}${REFS(i.refs)}${i.fix ? `<div class="fix">الحل: ${esc(i.fix)}</div>` : ''}</div></details>`).join('')).join('');
   $('#scanArea').innerHTML = `
   <div class="result">
     <div class="card ring-card">
@@ -398,9 +409,9 @@ function showResult(r) {
         <div><b class="nums" style="color:var(--pass)">${AR(r.counts.pass)}</b>سليمة</div>
       </div>
     </div>
-    <div class="card"><div class="items">${list}</div>
-      ${r.full ? '' : `<div class="lock"><div><b>${r.legalLocked ? `وجدنا ${AR(r.legalLocked)} ملاحظات في المتطلبات القانونية والتجارية السعودية` : 'افحص المتطلبات السعودية وأمان موقعك بعمق'}</b><div class="muted small">تفاصيلها وطريقة إصلاحها في الفحص الشامل.</div></div><button class="btn w" type="button" data-full2>افتح الفحص الشامل</button></div>`}
-    </div>
+    <div class="rcol">${aiCard(r.ai)}<div class="card"><div class="items">${list}</div>
+      ${r.full ? '' : `<div class="lock"><div><b>${r.legalLocked ? `${AR(r.legalLocked)} من المتطلبات السعودية لم نجدها في صفحتك الرئيسية` : 'افحص المتطلبات السعودية وأمان موقعك بعمق'}</b><div class="muted small">تفاصيلها وطريقة إصلاحها في الفحص الشامل.</div></div><button class="btn w" type="button" data-full2>افتح الفحص الشامل</button></div>`}
+    </div>${fileCard(r)}</div>
   </div>`;
   requestAnimationFrame(() => ring($('#rArc'), $('#rNum'), r.score));
   $('[data-full2]')?.addEventListener('click', () => openPay(r.url));

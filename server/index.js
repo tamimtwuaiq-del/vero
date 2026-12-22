@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db } from './db.js';
+import { aiReady } from './ai.js';
 import { send, otpEmail, verifyMail, mailReady, layout, APP_URL } from './mail.js';
 import { scan, normalizeUrl } from './scan.js';
 import { startMarketing } from './marketing.js';
@@ -187,7 +188,7 @@ app.post('/api/scan', auth, async (req, res) => {
       .run(req.user.id, result.url, result.score, JSON.stringify(result), now()).lastInsertRowid;
     res.json({ ok: true, id: Number(id), result });
   } catch (e) {
-    const msg = { BAD_URL: 'الرابط غير صحيح.', BLOCKED_PRIVATE: 'لا يمكن فحص عناوين داخلية أو خاصة.', UNREACHABLE: 'تعذّر الوصول للموقع. تأكد أنه يعمل ومتاح للعامة.', TOO_MANY_REDIRECTS: 'الموقع فيه تحويلات كثيرة متتالية.' }[e.message];
+    const msg = { BAD_URL: 'الرابط غير صحيح.', BLOCKED_PRIVATE: 'لا يمكن فحص عناوين داخلية أو خاصة.', UNREACHABLE: 'تعذّر الوصول للموقع. تأكد أنه يعمل ومتاح للعامة.', SITE_ERROR: `الموقع رد على الفحص بخطأ (${e.status}). إما أنه لا يعمل، أو أن الحماية تمنع أدوات الفحص.`, TOO_MANY_REDIRECTS: 'الموقع فيه تحويلات كثيرة متتالية.' }[e.message];
     if (!msg) console.error('[scan]', e);
     fail(res, 400, msg || 'تعذّر فحص الموقع.');
   }
@@ -266,5 +267,6 @@ app.listen(port, async () => {
   if (!mailReady) console.log('[mail] تنبيه: SMTP غير مُعد في .env — الرموز ستظهر هنا في الطرفية بدل الإيميل.');
   else console.log(await verifyMail() ? '[mail] SMTP جاهز ✓' : '[mail] SMTP مُعد لكن الاتصال فشل — راجع القيم في .env');
   console.log(payReady ? `[pay] Moyasar جاهز (${payMode === 'live' ? 'حقيقي' : 'وضع التجربة'}) — السعر ${PRICE / 100} ر.س` : '[pay] تنبيه: مفاتيح Moyasar غير موجودة في .env — زر الدفع معطّل.');
+  console.log(aiReady ? '[ai] تحليل الذكاء الاصطناعي مفعّل في الفحص الشامل.' : '[ai] تنبيه: ANTHROPIC_API_KEY غير موجود — الفحص الشامل يعمل بدون تحليل الذكاء الاصطناعي.');
   startMarketing();
 });

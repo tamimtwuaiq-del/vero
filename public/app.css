@@ -301,3 +301,14 @@ h2{font-size:clamp(32px,4.4vw,52px)}
 .democode{position:fixed;top:84px;left:50%;transform:translateX(-50%);z-index:95;display:flex;align-items:center;gap:12px;background:var(--brand);color:#03140D;padding:8px 10px 8px 18px;border-radius:999px;font-size:17px;box-shadow:0 10px 40px rgba(0,226,165,.4);animation:pop .4s var(--ease)}
 .democode .nums{font-size:22px;letter-spacing:.15em}
 .democode button{border:0;background:rgba(0,0,0,.15);width:30px;height:30px;border-radius:50%;cursor:pointer;font:18px system-ui}
+
+/* الأدلة والملفات وتحليل الذكاء الاصطناعي */
+.rcol{display:flex;flex-direction:column;gap:18px;min-width:0}
+.ev{margin:10px 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.ev .evf{font:12px ui-monospace,Consolas,monospace;color:var(--brand-ink);padding:6px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere;text-align:left}
+.ev code{display:block;font:13px/1.7 ui-monospace,Consolas,monospace;color:var(--ink);padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.refs{font-size:15px;margin:6px 0}.refs a{color:var(--brand-ink);text-decoration:underline;text-underline-offset:3px}
+.aitag{font:600 12px system-ui,sans-serif;color:var(--brand-ink);margin-inline-start:6px}
+.aibox .aih{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.aibox p{margin:12px 0}.aibox ol{margin:6px 0 12px;padding-inline-start:22px}
+.fbox summary{cursor:pointer}.frow{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font:13px ui-monospace,Consolas,monospace}
+.frow>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left}

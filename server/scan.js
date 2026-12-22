@@ -5,6 +5,10 @@ import https from 'node:https';
 import tls from 'node:tls';
 import dns from 'node:dns';
 import net from 'node:net';
+import zlib from 'node:zlib';
+import { promisify } from 'node:util';
+import { nameOf, find, fetchAssets, inspectFiles, manifest } from './files.js';
+import { aiReview } from './ai.js';
 
 const UA = 'VERO-Scanner/0.1 (+site readiness check)';
 const MAX_BODY = 2 * 1024 * 1024;
@@ -29,20 +33,37 @@ function safeLookup(host, opts, cb) {
   });
 }
 
-function request(url, { method = 'GET', body = true, timeout = 12000 } = {}) {
+const gunzip = promisify(zlib.gunzip), inflate = promisify(zlib.inflate), unbr = promisify(zlib.brotliDecompress);
+// يفك ضغط الاستجابة، بحد أقصى للحجم (حماية من القنابل المضغوطة)
+async function decode(buf, enc = '') {
+  const max = { maxOutputLength: 8 * 1024 * 1024 };
+  try {
+    if (/br/.test(enc)) buf = await unbr(buf, { ...max, finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH });
+    else if (/gzip/.test(enc)) buf = await gunzip(buf, { ...max, finishFlush: zlib.constants.Z_SYNC_FLUSH });
+    else if (/deflate/.test(enc)) buf = await inflate(buf, { ...max, finishFlush: zlib.constants.Z_SYNC_FLUSH });
+  } catch { return ''; }
+  return buf.toString('utf8');
+}
+
+export function request(url, { method = 'GET', body = true, timeout = 12000 } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     const bare = u.hostname.replace(/^\[|\]$/g, '');
     if (net.isIP(bare) && isPrivate(bare)) return reject(new Error('BLOCKED_PRIVATE'));
     const mod = u.protocol === 'https:' ? https : http;
     const t0 = performance.now();
-    const req = mod.request(u, { method, lookup: safeLookup, headers: { 'user-agent': UA, accept: 'text/html,*/*' }, timeout, rejectUnauthorized: true }, res => {
+    const req = mod.request(u, { method, lookup: safeLookup, headers: { 'user-agent': UA, accept: 'text/html,*/*', 'accept-encoding': 'gzip, br', 'accept-language': 'ar,en;q=0.8' }, timeout, rejectUnauthorized: true }, res => {
       const ttfb = performance.now() - t0;
       if (!body || method === 'HEAD') { res.resume(); return resolve({ status: res.statusCode, headers: res.headers, ttfb, time: ttfb, body: '' }); }
       let size = 0; const chunks = [];
       res.on('data', c => { size += c.length; if (size <= MAX_BODY) chunks.push(c); else res.destroy(); });
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, ttfb, time: performance.now() - t0, size, body: Buffer.concat(chunks).toString('utf8') }));
-      res.on('close', () => resolve({ status: res.statusCode, headers: res.headers, ttfb, time: performance.now() - t0, size, body: Buffer.concat(chunks).toString('utf8') }));
+      let done = false;
+      const finish = async () => {
+        if (done) return; done = true;
+        const time = performance.now() - t0;
+        resolve({ status: res.statusCode, headers: res.headers, ttfb, time, size, truncated: size > MAX_BODY, body: await decode(Buffer.concat(chunks), res.headers['content-encoding']) });
+      };
+      res.on('end', finish); res.on('close', finish);
       res.on('error', reject);
     });
     req.on('timeout', () => req.destroy(new Error('TIMEOUT')));
@@ -88,11 +109,71 @@ export function normalizeUrl(input) {
 
 const strip = h => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
-export async function scan(input) {
+const LG = 'المتطلبات السعودية';
+const R = {
+  ecom: { t: 'نظام التجارة الإلكترونية ولائحته', u: 'https://mc.gov.sa/ERECS/Documents/ERECS.pdf' },
+  cpl: n => ({ t: `نظام حماية المستهلك الجديد، المادة ${n} (يسري بعد 180 يوماً من نشره في 27-11-2026)`, u: 'https://www.uqn.gov.sa/decisions-and-regulations/4002491' }),
+  pdpl: { t: 'نظام حماية البيانات الشخصية، المادة 12', u: 'https://www.uqn.gov.sa/details?p=18347' }
+};
+// html: يبحث في الكود أيضاً (شعارات وروابط التوثيق والتواصل ليست نصاً)
+const LEGAL = [
+  { store: true, re: /(?:سجل(?:ه|ها)?\s+(?:ال)?تجاري|س\.\s?ت|commercial regist(?:ration|er)|\bC\.?R\.? ?(?:No|Number)?\b)(?:\s*[^\d٠-٩\s]){0,60}\s*[\d٠-٩]{10}(?!\d)/i, title: 'رقم السجل التجاري', level: 'critical', refs: [R.ecom],
+    why: 'يلزم المتجر المقيد في السجل التجاري إظهار بيانات سجله بوضوح.', fix: 'أضف رقم السجل التجاري في تذييل كل الصفحات.' },
+  { store: true, re: /المركز السعودي للأعمال|رقم التوثيق|موثق في|منصة معروف/i, html: /saudibusiness\.gov\.sa|business\.sa\b|maroof\.sa/i, title: 'التوثيق في المركز السعودي للأعمال', level: 'medium', refs: [],
+    why: 'شعار أو رابط التوثيق يرفع ثقة العميل ويؤكد هوية التاجر.', fix: 'وثّق متجرك وأضف شعار التوثيق ورابطه في التذييل.' },
+  { re: /سياسة الخصوصية|سياسة خصوصية|إشعار الخصوصية|privacy (?:policy|notice|statement)|\bprivacy\b/i, title: 'سياسة الخصوصية', level: 'critical', refs: [R.pdpl],
+    why: 'يجب إتاحة سياسة الخصوصية قبل جمع بيانات العملاء، وتوضيح الغرض من الجمع وطريقة الحفظ وحقوق صاحب البيانات.', fix: 'انشر صفحة سياسة خصوصية واربطها من التذييل ومن نماذج التسجيل.' },
+  { store: true, re: /سياس[ةه]\s+(?:ال)?(?:استرجاع|استبدال|[إا]رجاع)|(?:استبدال|استرجاع|[إا]رجاع)\s+(?:أو\s+|و\s?)(?:ال)?(?:استرجاع|استبدال|[إا]رجاع)|refund policy|return(?:s)? (?:policy|&|and)|\breturns\b/i, html: /href=[\"'][^\"'?]*\/[\w-]*(?:refund|returns|return-)[\w-]*/i, title: 'سياسة الاسترجاع والاستبدال', level: 'critical', refs: [R.ecom, R.cpl('28 و37 و40')],
+    why: 'يلزم المتجر توضيح أحكام الاسترجاع والاستبدال وحق الفسخ خلال 7 أيام قبل الشراء.', fix: 'أضف صفحة سياسة الاسترجاع والاستبدال واربطها من صفحة الدفع والتذييل.' },
+  { re: /الشروط والأحكام|شروط الاستخدام|الأحكام والشروط|terms (?:of|and|&)|\bterms\b/i, title: 'الشروط والأحكام', level: 'medium', refs: [R.cpl('28')],
+    why: 'يجب تزويد المستهلك بشروط العقد قبل التعاقد.', fix: 'أضف صفحة الشروط والأحكام.' },
+  { store: true, re: /الرقم الضريبي|(?<!\d)3\d{13}3(?!\d)|(?:شامل[ةه]?|تشمل)\s+(?:قيمة\s+)?(?:ال)?ضريب|VAT (?:no|number|included|inclusive)|(?:including|incl\.?) VAT/i, title: 'الرقم الضريبي وإيضاح الضريبة', level: 'medium', refs: [],
+    why: 'إذا كنت مسجلاً في ضريبة القيمة المضافة فأظهر رقمك الضريبي ووضّح أن الأسعار شاملة الضريبة.', fix: 'أضف الرقم الضريبي في التذييل وعبارة «الأسعار شاملة الضريبة».' },
+  { re: /(?:\+?966|00966)[ -]?\d[\d -]{7,}|\b05\d{8}\b|\b9200\d{5}\b|[\w.+-]+@[\w-]+\.[a-z]{2,}/i, html: /href=["'](?:mailto:[^"'?]+@|tel:\+?\d|https?:\/\/(?:wa\.me|api\.whatsapp\.com)\/)/i, title: 'وسائل التواصل', level: 'medium', refs: [R.ecom, R.cpl('28 و40')],
+    why: 'يجب أن يجد العميل رقماً أو بريداً مباشراً، لا مجرد عنوان «تواصل معنا».', fix: 'أضف رقم جوال أو بريد أو واتساب في صفحة التواصل والتذييل.' },
+  { store: true, re: /الشحن|التوصيل|\bshipping\b|\bdelivery\b/i, title: 'سياسة الشحن والتوصيل', level: 'note', refs: [R.cpl('28 و32')],
+    why: 'توضيح أحكام التوصيل ومدته مطلوب قبل الشراء للمتاجر.', fix: 'أضف صفحة الشحن والتوصيل بالمدد والأسعار.' },
+  { store: true, re: /ر\.س|ريال|\bSAR\b|﷼|\u20C1/, title: 'الأسعار بالريال السعودي', level: 'note', refs: [],
+    why: 'عرض الأسعار بالريال يوضح للعميل التكلفة النهائية.', fix: 'اعرض الأسعار بالريال السعودي.' }
+];
+// يبحث في النص الظاهر ويرجع المقتطف واسم الصفحة ورقم السطر
+const STORE = /أضف\s+(?:إلى|الى|لل)\s*(?:ال)?سلة|سلة (?:التسوق|المشتريات)|إتمام الطلب|add to (?:cart|bag)|href=["'][^"']*\/(?:cart|checkout)\b|"@type"\s*:\s*"Product"|cdn\.salla\.|zid\.store|cdn\.shopify\.com|woocommerce/i;
+const COLLECTS = /<input[^>]+type=["']?(?:email|tel|password)|<textarea/i;
+// متطلبات المتاجر لا تُطبّق إلا على موقع فيه بيع
+function legalFor(pages) {
+  const store = pages.some(p => STORE.test(p.body)), collects = store || pages.some(p => COLLECTS.test(p.body));
+  const list = LEGAL.filter(l => store || !l.store).map(l => store ? l
+    : l.title === 'سياسة الخصوصية' ? { ...l, level: collects ? 'critical' : 'note' } : { ...l, level: 'note' });
+  return { store, list };
+}
+function legalFind(pages, l) {
+  for (const p of pages) {
+    // نستبدل السكربتات والوسوم بمسافات بنفس الطول لتبقى أرقام الأسطر صحيحة
+    p.visible ??= p.body.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->|<[^>]+>/gi, m => m.replace(/[^\n]/g, ' '));
+    const e = find({ ...p, body: p.visible }, l.re);
+    if (e) return { ...e, quote: e.quote.replace(/\s+/g, ' ') };
+    const h = l.html && find(p, l.html);
+    if (h) return h;
+  }
+  return null;
+}
+
+// يفتح الرابط بـ HEAD ثم GET قبل الحكم عليه. 403 و429 حماية من الروبوتات وليست رابطاً مكسوراً.
+async function isBroken(url) {
+  const dead = s => s === 404 || s === 410 || s >= 500;
+  try {
+    let r = await follow(url, { body: false, method: 'HEAD', timeout: 8000 });
+    if (r.status >= 400) r = await follow(url, { body: false, timeout: 8000 });
+    return dead(r.status) ? r.status : 0;
+  } catch (e) { return ['ENOTFOUND', 'ECONNREFUSED'].includes(e.code) ? 'لا يستجيب' : 0; /* تحويل يعتمد على الكوكيز أو مهلة ليس دليلاً على عطل */ }
+}
+
+// ctx: يحتفظ بالملفات المنزّلة ليعيد الفحص الشامل استخدامها
+export async function scan(input, ctx = {}) {
   const u = normalizeUrl(input);
   const host = u.hostname;
   const items = [];
-  const add = (group, title, level, detail, fix) => items.push({ group, title, level, detail, fix });
+  const add = (group, title, level, detail, fix, extra) => items.push({ group, title, level, detail, fix, ...extra });
 
   // 1) الاتصال الآمن
   let main, httpsOk = true;
@@ -103,6 +184,8 @@ export async function scan(input) {
     try { main = await follow(`http://${host}${u.pathname}`, {}); }
     catch (e2) { throw new Error(e2.message === 'BLOCKED_PRIVATE' ? 'BLOCKED_PRIVATE' : 'UNREACHABLE'); }
   }
+  // صفحة خطأ أو صفحة حماية ليست الموقع نفسه، فلا نبني عليها تقريراً
+  if (main.status >= 400) throw Object.assign(new Error('SITE_ERROR'), { status: main.status });
   if (httpsOk) add('أمان', 'الاتصال الآمن HTTPS', 'pass', 'الموقع يعمل عبر https.');
   else add('أمان', 'الاتصال الآمن HTTPS', 'critical', 'الموقع لا يعمل عبر https أو شهادته غير صالحة.', 'فعّل شهادة SSL من الاستضافة (Let’s Encrypt مجانية).');
 
@@ -142,11 +225,13 @@ export async function scan(input) {
 
   // 4) أساسيات الصفحة
   const html = main.body || '';
+  const home = { url: main.finalUrl, name: nameOf(main.finalUrl), type: 'html', own: true, status: main.status, size: main.size, ms: main.time, body: html, headers: h };
+  ctx.main = main; ctx.home = home;
   const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]?.trim();
   title ? add('أساسيات', 'عنوان الصفحة', 'pass', title.slice(0, 80)) : add('أساسيات', 'عنوان الصفحة', 'medium', 'لا يوجد وسم <title>.', 'أضف عنواناً واضحاً يظهر في نتائج البحث.');
-  /<meta[^>]+name=["']description["']/i.test(html) ? add('أساسيات', 'وصف الصفحة لمحركات البحث', 'pass', 'موجود.')
+  /<meta[^>]+name=["']?description\b/i.test(html) ? add('أساسيات', 'وصف الصفحة لمحركات البحث', 'pass', 'موجود.')
     : add('أساسيات', 'وصف الصفحة لمحركات البحث', 'note', 'لا يوجد meta description.', 'أضف وصفاً مختصراً (150 حرفاً تقريباً).');
-  /<meta[^>]+name=["']viewport["']/i.test(html) ? add('أساسيات', 'التوافق مع الجوال', 'pass', 'وسم viewport موجود.')
+  /<meta[^>]+name=["']?viewport\b/i.test(html) ? add('أساسيات', 'التوافق مع الجوال', 'pass', 'وسم viewport موجود.')
     : add('أساسيات', 'التوافق مع الجوال', 'critical', 'لا يوجد وسم viewport، الموقع سيظهر مصغّراً على الجوال.', 'أضف <meta name="viewport" content="width=device-width, initial-scale=1">');
   const htmlTag = (html.match(/<html[^>]*>/i) || [''])[0];
   /lang=["']?ar/i.test(htmlTag) ? add('أساسيات', 'تعريف اللغة العربية', 'pass', 'الصفحة معرّفة بالعربية.')
@@ -162,26 +247,35 @@ export async function scan(input) {
     .filter(l => l && l.origin === origin && !/\.(png|jpe?g|gif|svg|webp|css|js|ico|pdf|zip)$/i.test(l.pathname))
     .map(l => l.href).slice(0, 15);
   const broken = [];
-  await Promise.all(links.map(async l => { try { const r = await request(l, { body: false, timeout: 8000 }); if (r.status >= 400) broken.push(`${new URL(l).pathname} (${r.status})`); } catch { broken.push(new URL(l).pathname); } }));
+  await Promise.all(links.map(async l => { const b = await isBroken(l); if (b) broken.push(`${nameOf(l).replace(host, '')} (${b})`); }));
   if (!links.length) add('أساسيات', 'الروابط الداخلية', 'note', 'لم نجد روابط داخلية لفحصها في الصفحة الرئيسية.');
   else if (broken.length) add('أساسيات', 'روابط مكسورة', broken.length > 2 ? 'critical' : 'medium', `${broken.length} من ${links.length} رابط فُحص لا يعمل: ${broken.slice(0, 5).join('، ')}`, 'صحّح الروابط أو أضف تحويلات للصفحات المحذوفة.');
   else add('أساسيات', 'الروابط الداخلية', 'pass', `فحصنا ${links.length} رابط وكلها تعمل.`);
 
-  for (const [p, t] of [['/robots.txt', 'ملف robots.txt'], ['/sitemap.xml', 'خريطة الموقع sitemap.xml']]) {
-    try { const r = await request(origin + p, { body: false, timeout: 6000 }); r.status < 400 ? add('أساسيات', t, 'pass', 'موجود.') : add('أساسيات', t, 'note', 'غير موجود.', 'أضفه لمساعدة محركات البحث في أرشفة الموقع.'); } catch { }
+  let robots = '';
+  try {
+    const x = await follow(origin + '/robots.txt', { timeout: 6000 });
+    if (x.status < 300 && !/html/i.test(x.headers['content-type'] || '')) { robots = x.body; add('أساسيات', 'ملف robots.txt', 'pass', 'موجود.'); }
+    else if (x.status < 300 || x.status === 404) add('أساسيات', 'ملف robots.txt', 'note', 'غير موجود.', 'أضفه لمساعدة محركات البحث في أرشفة الموقع.');
+  } catch { }
+  // User-agent: * ثم Disallow: / يعني أن الموقع كله محجوب
+  const all = robots.split(/(?=^user-agent:)/im).find(g => /^user-agent:\s*\*\s*$/im.test(g));
+  if (all && /^disallow:\s*\/\s*$/im.test(all) && !/^allow:/im.test(all)) add('أساسيات', 'الموقع محجوب عن محركات البحث', 'critical', 'ملف robots.txt يمنع كل محركات البحث من كل الصفحات.', 'احذف السطر Disallow: / عند الإطلاق.', { ev: find({ name: host + '/robots.txt', body: robots }, /^disallow:\s*\/\s*$/im) });
+  const declared = (robots.match(/^sitemap:\s*(\S+)/im) || [])[1];
+  try {
+    if (declared) add('أساسيات', 'خريطة الموقع sitemap.xml', 'pass', `معرّفة في robots.txt: ${declared}`);
+    else { const x = await follow(origin + '/sitemap.xml', { body: false, timeout: 6000 }); x.status < 300 ? add('أساسيات', 'خريطة الموقع sitemap.xml', 'pass', 'موجودة.') : x.status === 404 && add('أساسيات', 'خريطة الموقع sitemap.xml', 'note', 'غير موجودة.', 'أضفها لمساعدة محركات البحث في أرشفة الموقع.'); }
+  } catch { }
+
+  // 6) ملفات الموقع الفعلية
+  if (!ctx.deep) {
+    const { files } = await fetchAssets([home], 10);
+    inspectFiles([home], files, add);
+    ctx.files = manifest([home], files);
   }
 
-  // 6) مؤشرات قانونية سعودية (تُحسب الآن وتُعرض تفاصيلها في الفحص الشامل)
-  const text = strip(html);
-  const legal = [
-    [/سياسة الخصوصية|privacy/i, 'سياسة الخصوصية'],
-    [/استرجاع|استبدال|refund|return/i, 'سياسة الاسترجاع والاستبدال'],
-    [/السجل التجاري|سجل تجاري|س\.ت|commercial registration|\bC\.?R\.? ?(?:No|Number)/i, 'رقم السجل التجاري'],
-    [/الرقم الضريبي|ضريبة القيمة المضافة|\bVAT\b/i, 'الرقم الضريبي'],
-    [/الشروط والأحكام|terms/i, 'الشروط والأحكام'],
-    [/توثيق|المركز السعودي للأعمال|maroof|معروف/i, 'توثيق المتجر']
-  ];
-  const legalMissing = legal.filter(([re]) => !re.test(text) && !re.test(html)).map(([, t]) => t);
+  // 7) مؤشرات سعودية من الصفحة الرئيسية (تفاصيلها في الفحص الشامل على كل الصفحات)
+  const legalMissing = legalFor([home]).list.filter(l => l.level !== 'note' && !legalFind([home], l));
 
   const weight = { critical: 12, medium: 6, note: 2, pass: 0 };
   const score = Math.max(0, 100 - items.reduce((s, i) => s + weight[i.level], 0));
@@ -189,18 +283,19 @@ export async function scan(input) {
   items.forEach(i => counts[i.level]++);
   const order = { critical: 0, medium: 1, note: 2, pass: 3 };
   items.sort((a, b) => order[a.level] - order[b.level]);
-  return { url: main.finalUrl, host, score, counts, items, legalLocked: legalMissing.length, at: Date.now() };
+  return { url: main.finalUrl, host, score, counts, items, legalLocked: legalMissing.length, files: ctx.files, at: Date.now() };
 }
 
 // ================= الفحص الشامل (بعد الدفع) =================
 // يبني على الأساسي، ويزحف حتى 12 صفحة داخلية، ويضيف فحوصات أمنية وتقنية أعمق والمتطلبات السعودية بالتفصيل.
 // كله قراءة فقط مثل أي زائر — بدون أي محاولة اختراق.
 export async function fullScan(input) {
-  const base = await scan(input);
-  const items = base.items.filter(i => !i.legalTeaser);
-  const add = (group, title, level, detail, fix) => items.push({ group, title, level, detail, fix });
+  const ctx = { deep: true };
+  const base = await scan(input, ctx);
+  const items = base.items;
+  const add = (group, title, level, detail, fix, extra) => items.push({ group, title, level, detail, fix, ...extra });
 
-  const home = await follow(base.url, {});
+  const home = ctx.main;
   const origin = new URL(home.finalUrl).origin;
   const html = home.body || '';
 
@@ -211,17 +306,16 @@ export async function fullScan(input) {
     .map(l => (l.hash = '', l.href));
   const prio = /privacy|policy|terms|return|refund|about|contact|faq|shipping|خصوصية|سياسة|شروط|استرجاع|استبدال|تواصل|من-نحن/i;
   const toVisit = [...new Set(hrefs)].sort((a, b) => prio.test(decodeURIComponent(b)) - prio.test(decodeURIComponent(a))).slice(0, 12);
-  const pages = [{ url: home.finalUrl, status: home.status, body: html }];
+  const pages = [ctx.home];
   await Promise.all(toVisit.filter(u => u !== home.finalUrl).map(async u => {
-    try { const r = await follow(u, { timeout: 10000 }); pages.push({ url: u, status: r.status, body: r.body || '' }); }
-    catch { pages.push({ url: u, status: 0, body: '' }); }
+    try { const r = await follow(u, { timeout: 10000 }); if (!pages.some(p => p.url === r.finalUrl)) pages.push({ url: r.finalUrl, name: nameOf(r.finalUrl), type: 'html', own: true, status: r.status, size: r.size, ms: r.time, body: r.status < 400 && /html/i.test(r.headers['content-type'] || 'html') ? r.body : '', headers: r.headers }); }
+    catch { pages.push({ url: u, name: nameOf(u), type: 'html', own: true, status: 0, body: '' }); }
   }));
   const allHtml = pages.map(p => p.body).join('\n');
-  const allText = pages.map(p => strip(p.body)).join(' ');
-  const path = u => decodeURIComponent(new URL(u).pathname) || '/';
+  const path = u => nameOf(u).replace(new URL(u).host, '') || '/';
 
   // --- تقني على مستوى الموقع ---
-  const bad = pages.filter(p => !p.status || p.status >= 400);
+  const bad = pages.filter(p => [404, 410].includes(p.status) || p.status >= 500);
   bad.length ? add('تقني متقدم', 'صفحات لا تعمل', 'critical', `${bad.length} من ${pages.length} صفحة: ${bad.slice(0, 5).map(p => path(p.url)).join('، ')}`, 'أصلح الصفحات أو أضف تحويلات 301 للعناوين الجديدة.')
     : add('تقني متقدم', 'سلامة الصفحات', 'pass', `فحصنا ${pages.length} صفحة وكلها تعمل.`);
   const titles = pages.filter(p => p.body).map(p => ({ p, t: (p.body.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]?.trim() || '' }));
@@ -229,15 +323,16 @@ export async function fullScan(input) {
   if (noTitle.length) add('تقني متقدم', 'صفحات بدون عنوان', 'medium', noTitle.slice(0, 5).map(x => path(x.p.url)).join('، '), 'أضف <title> فريداً لكل صفحة.');
   const dup = Object.entries(titles.reduce((m, x) => (x.t && (m[x.t] = (m[x.t] || 0) + 1), m), {})).filter(([, n]) => n > 1);
   if (dup.length) add('تقني متقدم', 'عناوين صفحات مكررة', 'note', `${dup.length} عنوان مكرر بين الصفحات، مثل: «${dup[0][0].slice(0, 60)}»`, 'اجعل عنوان كل صفحة يصف محتواها.');
-  const noDesc = pages.filter(p => p.body && !/<meta[^>]+name=["']description["']/i.test(p.body));
+  const noDesc = pages.filter(p => p.body && !/<meta[^>]+name=["']?description\b/i.test(p.body));
   if (noDesc.length > 1) add('تقني متقدم', 'صفحات بدون وصف', 'note', `${noDesc.length} صفحة بدون meta description.`, 'أضف وصفاً مختصراً لكل صفحة مهمة.');
-  if (!/<link[^>]+rel=["'](?:shortcut )?icon/i.test(html)) add('تقني متقدم', 'أيقونة الموقع (Favicon)', 'note', 'لا توجد أيقونة معرّفة.', 'أضف <link rel="icon"> بشعار المتجر.');
+  const icon = /<link[^>]+rel=["']?[^"'>]*icon/i.test(html) || await request(origin + '/favicon.ico', { body: false, timeout: 6000 }).then(x => x.status !== 404, () => true);
+  if (!icon) add('تقني متقدم', 'أيقونة الموقع (Favicon)', 'note', 'لا توجد أيقونة معرّفة.', 'أضف <link rel="icon"> بشعار المتجر.');
   if (!/og:title/i.test(html)) add('تقني متقدم', 'بطاقة المشاركة في الشبكات', 'note', 'لا توجد وسوم Open Graph، روابطك تظهر بدون صورة وعنوان في واتساب وتويتر.', 'أضف og:title و og:description و og:image.');
 
   // --- أمني متقدم ---
   if (home.finalUrl.startsWith('https:')) {
     const mixed = [...new Set((allHtml.match(/(?:src|href)=["']http:\/\/[^"']+/gi) || []).filter(m => !/^href/i.test(m) || /\.(css|js)(\?|$)/i.test(m)))];
-    mixed.length ? add('أمان متقدم', 'محتوى مختلط (http داخل https)', 'medium', `${mixed.length} مورد يُحمَّل عبر http غير الآمن.`, 'غيّر روابط الصور والسكربتات إلى https.')
+    mixed.length ? add('أمان متقدم', 'محتوى مختلط (http داخل https)', 'medium', `${mixed.length} مورد يُحمَّل عبر http غير الآمن.`, 'غيّر روابط الصور والسكربتات إلى https.', { ev: pages.map(p => { const i = p.body.indexOf(mixed[0]); return i < 0 ? null : find({ name: p.name, body: p.body }, new RegExp(mixed[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))); }).find(Boolean) })
       : add('أمان متقدم', 'المحتوى المختلط', 'pass', 'كل الموارد تُحمَّل عبر https.');
   }
   const cookies = [].concat(home.headers['set-cookie'] || []);
@@ -246,40 +341,36 @@ export async function fullScan(input) {
     : add('أمان متقدم', 'إعدادات ملفات تعريف الارتباط', 'pass', 'كل الملفات محمية.');
   const insecureForm = /<form[^>]+action=["']http:\/\//i.test(allHtml);
   if (insecureForm) add('أمان متقدم', 'نماذج ترسل بيانات بدون تشفير', 'critical', 'يوجد نموذج يرسل البيانات إلى رابط http.', 'غيّر action النموذج إلى https.');
-  const jq = allHtml.match(/jquery[.-]?(\d+)\.(\d+)\.(\d+)(?:\.min)?\.js/i);
-  if (jq && (+jq[1] < 3 || (+jq[1] === 3 && +jq[2] < 5))) add('أمان متقدم', 'مكتبة jQuery قديمة', 'medium', `الإصدار ${jq[1]}.${jq[2]}.${jq[3]} فيه ثغرات معروفة.`, 'حدّث jQuery إلى 3.5 أو أحدث.');
   const ext = [...new Set((allHtml.match(/<script[^>]+src=["']https?:\/\/([^/"']+)/gi) || []).map(m => m.replace(/.*\/\//, '')).filter(h => !origin.includes(h)))];
   if (ext.length > 8) add('أمان متقدم', 'سكربتات خارجية كثيرة', 'note', `${ext.length} نطاق خارجي يحمّل سكربتات: ${ext.slice(0, 6).join('، ')}…`, 'راجع السكربتات غير الضرورية؛ كل سكربت خارجي يقدر يقرأ بيانات الصفحة.');
   if (!home.headers['permissions-policy']) add('أمان متقدم', 'ترويسة Permissions-Policy', 'note', 'غير موجودة.', 'حدّد صلاحيات المتصفح (الكاميرا، الموقع…) التي يحتاجها موقعك فقط.');
   if (home.headers['access-control-allow-origin'] === '*') add('أمان متقدم', 'مشاركة الموارد مفتوحة للجميع (CORS)', 'note', 'الصفحة الرئيسية ترجع Access-Control-Allow-Origin: *', 'قيّدها بالنطاقات التي تحتاجها فقط.');
 
+  // --- الملفات الفعلية ---
+  const read = pages.filter(p => p.body);
+  const { files, total } = await fetchAssets(read, 30);
+  inspectFiles(read, files, add);
+
   // --- المتطلبات القانونية والتجارية السعودية ---
-  const texts = pages.map(x => ({ url: x.url, t: strip(x.body) }));
-  const where = re => { const p = texts.find(x => re.test(x.t)); return p ? path(p.url) : null; };
-  const legal = [
-    [/السجل التجاري|سجل تجاري|س\.ت|رقم السجل|commercial registration|\bC\.?R\.? ?(?:No|Number)/i, 'رقم السجل التجاري', 'critical',
-      'يلزم المتجر الإلكتروني إظهار بيانات التاجر، ومنها رقم السجل التجاري، بشكل واضح.', 'أضف رقم السجل التجاري في تذييل كل الصفحات.'],
-    [/توثيق|المركز السعودي للأعمال|business\.sa|maroof|معروف/i, 'التوثيق في المركز السعودي للأعمال', 'medium',
-      'شعار أو رابط التوثيق يرفع ثقة العميل ويؤكد هوية التاجر.', 'وثّق متجرك وأضف شعار التوثيق ورابطه في التذييل.'],
-    [/سياسة الخصوصية|الخصوصية|privacy/i, 'سياسة الخصوصية', 'critical',
-      'نظام حماية البيانات الشخصية يتطلب إبلاغ المستخدم بالبيانات التي تُجمع وسبب جمعها ومدة حفظها.', 'انشر صفحة سياسة خصوصية واضحة واربطها من التذييل ومن نماذج التسجيل.'],
-    [/استرجاع|استبدال|إرجاع|refund|return/i, 'سياسة الاسترجاع والاستبدال', 'critical',
-      'يلزم توضيح شروط الإرجاع والاستبدال ومددها للمستهلك قبل الشراء.', 'أضف صفحة سياسة الاسترجاع والاستبدال واربطها من صفحة الدفع والتذييل.'],
-    [/الشروط والأحكام|شروط الاستخدام|terms/i, 'الشروط والأحكام', 'medium',
-      'توضّح العلاقة بينك وبين العميل وتحميك عند الخلاف.', 'أضف صفحة الشروط والأحكام.'],
-    [/الرقم الضريبي|ضريبة القيمة المضافة|رقم ضريبي|\bVAT\b/i, 'الرقم الضريبي وإيضاح الضريبة', 'medium',
-      'إذا كنت مسجلاً في ضريبة القيمة المضافة يلزم إظهار رقمك الضريبي وتوضيح أن الأسعار شاملة الضريبة.', 'أضف الرقم الضريبي في التذييل وعبارة «الأسعار شاملة الضريبة».'],
-    [/(?:\+?966|00966|\b05)\d{8}|\b9200\d{5}\b|mailto:|واتساب|whatsapp|اتصل بنا|تواصل معنا/i, 'وسائل التواصل', 'medium',
-      'يجب أن يجد العميل وسيلة واضحة للتواصل مع المتجر.', 'أضف رقم جوال أو بريد أو واتساب في صفحة تواصل معنا والتذييل.'],
-    [/الشحن|التوصيل|shipping|delivery/i, 'سياسة الشحن والتوصيل', 'note',
-      'توضيح مدة وتكلفة الشحن يقلل الشكاوى والطلبات الملغاة.', 'أضف صفحة الشحن والتوصيل بالمدد والأسعار.'],
-    [/ر\.س|ريال|\bSAR\b|﷼/, 'الأسعار بالريال السعودي', 'note',
-      'عرض الأسعار بالريال يوضح للعميل التكلفة النهائية.', 'اعرض الأسعار بالريال السعودي.']
-  ];
-  for (const [re, title, level, why, fix] of legal) {
-    const at = where(re);
-    at ? add('المتطلبات السعودية', title, 'pass', `موجود في: ${at}`) : add('المتطلبات السعودية', title, level, `لم نجده في ${pages.length} صفحة فحصناها. ${why}`, fix);
+  // موقع يُبنى بالجافاسكربت يصلنا شبه فارغ، فلا ندّعي أن المتطلب غير موجود
+  const thin = read.reduce((n, p) => n + strip(p.body).trim().length, 0) / read.length < 250;
+  const { store, list } = legalFor(read);
+  if (!store) add(LG, 'متطلبات المتاجر', 'pass', 'لم نجد سلة أو صفحة دفع، فلم نطبّق متطلبات المتاجر (السجل التجاري، الاسترجاع، الشحن). إذا كنت تبيع من الموقع فهي مطلوبة منك.');
+  for (const l of list) {
+    const ev = legalFind(read, l);
+    if (ev) add(LG, l.title, 'pass', `موجود في: ${ev.file}`, undefined, { ev, refs: l.refs });
+    else if (thin) add(LG, l.title, 'note', 'تعذّر التأكد: محتوى الموقع يُبنى بالجافاسكربت داخل المتصفح ولا يظهر في الملفات التي قرأناها.', `تأكد بنفسك من وجوده. ${l.fix}`, { refs: l.refs });
+    else add(LG, l.title, l.level, `لم نجده في الصفحات التي قرأناها (${read.length}). ${l.why}`, l.fix, { refs: l.refs });
   }
+
+  // --- تحليل الذكاء الاصطناعي للملفات نفسها ---
+  const review = await aiReview({ host: base.host, pages: read, assets: files, items });
+  for (const c of review.corrections || []) {
+    const i = items.find(x => x.group === LG && x.title === c.title && x.level !== 'pass');
+    if (i) Object.assign(i, { level: 'pass', detail: `موجود في: ${c.ev.file}`, fix: undefined, ev: c.ev, ai: true });
+  }
+  items.push(...(review.findings || []));
+  const { findings, corrections, ...ai } = review;
 
   const weight = { critical: 10, medium: 5, note: 1.5, pass: 0 };
   const score = Math.max(0, Math.round(100 - items.reduce((s, i) => s + weight[i.level], 0)));
@@ -287,5 +378,5 @@ export async function fullScan(input) {
   items.forEach(i => counts[i.level]++);
   const order = { critical: 0, medium: 1, note: 2, pass: 3 };
   items.sort((a, b) => order[a.level] - order[b.level]);
-  return { ...base, full: true, score, counts, items, legalLocked: 0, pages: pages.length, at: Date.now() };
+  return { ...base, full: true, score, counts, items, legalLocked: 0, pages: pages.length, files: manifest(pages, files), filesTotal: pages.length + total, ai, at: Date.now() };
 }

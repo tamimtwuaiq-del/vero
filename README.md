@@ -55,3 +55,11 @@ npm start                   # http://localhost:3000
 - **وضع التجربة** (`DEMO_SHOW_CODE=1`): لأن الإيميل غير مُعد، رمز التحقق يظهر أعلى الصفحة بدل الإيميل.
   للإطلاق الحقيقي: من Render > Environment أضف `SMTP_HOST` و`SMTP_USER` و`SMTP_PASS` و`MAIL_FROM` واحذف `DEMO_SHOW_CODE`.
 - مفاتيح Moyasar تُضاف من نفس المكان: `MOYASAR_PUBLISHABLE_KEY` و`MOYASAR_SECRET_KEY`.
+
+## تحليل الذكاء الاصطناعي
+
+الفحص الشامل ينزّل ملفات الموقع الحقيقية (حتى 12 صفحة و30 ملف JS/CSS) ويرسلها إلى Claude للمراجعة. أي ملاحظة لا يوجد اقتباسها حرفياً في الملف تُحذف.
+
+- أضف `ANTHROPIC_API_KEY` في `.env` محلياً أو في Render > Environment. المفتاح من https://platform.claude.com
+- بدون المفتاح يعمل الفحص الشامل كاملاً ما عدا التحليل، ويوضح التقرير ذلك.
+- النموذج الافتراضي `claude-opus-5-6` ويتطلب احتفاظ Anthropic بالبيانات 30 يوماً. لتغييره: `AI_MODEL`.

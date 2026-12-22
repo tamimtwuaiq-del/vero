@@ -22,3 +22,6 @@ services:
       - key: MAIL_FROM_NAME
         value: VERO
       # مفاتيح Moyasar تضيفها لاحقاً من لوحة Render > Environment (انظر README).
+      # تحليل الذكاء الاصطناعي في الفحص الشامل (المفتاح من https://platform.claude.com)
+      - key: ANTHROPIC_API_KEY
+        sync: false
