@@ -136,7 +136,7 @@ app.post('/api/verify', (req, res) => {
   if (r !== 'ok') return fail(res, 400, otpMsg[r]);
   if (!user.verified) db.prepare('UPDATE users SET verified = 1 WHERE id = ?').run(user.id);
   startSession(res, user.id);
-  res.json({ ok: true, user: { name: user.name, email: user.email } });
+  res.json({ ok: true, user: { name: user.name, email: user.email, owner: isOwner(user) } });
 });
 
 app.post('/api/resend', async (req, res) => {
@@ -166,7 +166,7 @@ app.post('/api/reset', (req, res) => {
   db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(hashPass(pass), user.id);
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
   startSession(res, user.id);
-  res.json({ ok: true, user: { name: user.name, email: user.email } });
+  res.json({ ok: true, user: { name: user.name, email: user.email, owner: isOwner(user) } });
 });
 
 app.post('/api/logout', (req, res) => {
@@ -175,7 +175,7 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/me', auth, (req, res) => res.json({ ok: true, user: req.user }));
+app.get('/api/me', auth, (req, res) => res.json({ ok: true, user: { ...req.user, owner: isOwner(req.user) } }));
 
 app.post('/api/preferences', auth, (req, res) => {
   db.prepare('UPDATE users SET marketing = ? WHERE id = ?').run(req.body.marketing ? 1 : 0, req.user.id);

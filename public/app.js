@@ -165,7 +165,12 @@ function route() {
 }
 addEventListener('hashchange', route);
 
-function setMe(u) { me = u; document.body.classList.toggle('authed', !!u); }
+const fullPrice = $('#fullPrice'), PRICE_HTML = fullPrice.innerHTML;
+function setMe(u) {
+  me = u; document.body.classList.toggle('authed', !!u);
+  // حساب المالك فحصه الشامل مجاني، فلا نعرض له السعر
+  fullPrice.innerHTML = u?.owner ? '<span class="blaka">مجاني</span> <small>لحسابك كمالك</small>' : PRICE_HTML;
+}
 
 /* ================= نافذة الدخول ================= */
 const modal = $('#authModal');

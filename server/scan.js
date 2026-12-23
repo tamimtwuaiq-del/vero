@@ -7,6 +7,7 @@ import dns from 'node:dns';
 import net from 'node:net';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { nameOf, find, fetchAssets, inspectFiles, manifest } from './files.js';
 import { aiReview } from './ai.js';
 
@@ -45,6 +46,17 @@ async function decode(buf, enc = '') {
   return buf.toString('utf8');
 }
 
+// مشاكل الشهادات المكتشفة خلال فحص واحد (النطاق ← رمز الخطأ). نسجّلها في التقرير ثم نكمل قراءة الصفحات العامة.
+const tlsCtx = new AsyncLocalStorage();
+const inScan = fn => (...a) => tlsCtx.getStore() ? fn(...a) : tlsCtx.run(new Map(), () => fn(...a));
+const CHAIN = ['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY'];
+const BAD_CERT = {
+  CERT_HAS_EXPIRED: 'شهادة الموقع منتهية.', CERT_NOT_YET_VALID: 'تاريخ بداية الشهادة لم يحن بعد.',
+  ERR_TLS_CERT_ALTNAME_INVALID: 'الشهادة صادرة لنطاق آخر ولا تشمل هذا النطاق.',
+  DEPTH_ZERO_SELF_SIGNED_CERT: 'الشهادة موقّعة ذاتياً ولا تثق بها المتصفحات.', SELF_SIGNED_CERT_IN_CHAIN: 'الشهادة صادرة من جهة لا تثق بها المتصفحات.'
+};
+const NO_TLS = /^(ECONNREFUSED|EPROTO|ERR_SSL_.*)$/;
+
 export function request(url, { method = 'GET', body = true, timeout = 12000 } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
@@ -52,7 +64,7 @@ export function request(url, { method = 'GET', body = true, timeout = 12000 } = 
     if (net.isIP(bare) && isPrivate(bare)) return reject(new Error('BLOCKED_PRIVATE'));
     const mod = u.protocol === 'https:' ? https : http;
     const t0 = performance.now();
-    const req = mod.request(u, { method, lookup: safeLookup, headers: { 'user-agent': UA, accept: 'text/html,*/*', 'accept-encoding': 'gzip, br', 'accept-language': 'ar,en;q=0.8' }, timeout, rejectUnauthorized: true }, res => {
+    const req = mod.request(u, { method, lookup: safeLookup, headers: { 'user-agent': UA, accept: 'text/html,*/*', 'accept-encoding': 'gzip, br', 'accept-language': 'ar,en;q=0.8' }, timeout, rejectUnauthorized: !tlsCtx.getStore()?.has(bare) }, res => {
       const ttfb = performance.now() - t0;
       if (!body || method === 'HEAD') { res.resume(); return resolve({ status: res.statusCode, headers: res.headers, ttfb, time: ttfb, body: '' }); }
       let size = 0; const chunks = [];
@@ -75,7 +87,7 @@ export function request(url, { method = 'GET', body = true, timeout = 12000 } = 
 async function follow(url, opts, hops = 5) {
   let cur = url, chain = [];
   for (let i = 0; i <= hops; i++) {
-    const r = await request(cur, opts);
+    const r = await request(cur, opts).catch(e => { e.host = new URL(cur).hostname; throw e; });
     chain.push({ url: cur, status: r.status });
     if (r.status >= 300 && r.status < 400 && r.headers.location) { cur = new URL(r.headers.location, cur).href; continue; }
     return { ...r, finalUrl: cur, chain };
@@ -87,13 +99,27 @@ function certDays(host) {
   return new Promise(resolve => {
     safeLookup(host, {}, (err, addr) => {
       if (err) return resolve(null);
-      const s = tls.connect({ host: addr, port: 443, servername: host, timeout: 8000 }, () => {
+      const s = tls.connect({ host: addr, port: 443, servername: host, timeout: 8000, rejectUnauthorized: false }, () => {
         const c = s.getPeerCertificate(); s.end();
         resolve(c?.valid_to ? Math.floor((new Date(c.valid_to) - Date.now()) / 86400000) : null);
       });
       s.on('error', () => resolve(null)); s.on('timeout', () => { s.destroy(); resolve(null); });
     });
   });
+}
+
+// يفتح الموقع: تعثّر الشبكة المؤقت يُعاد مرة، وخطأ الشهادة يُسجَّل ثم نكمل القراءة
+async function open(url) {
+  const issues = tlsCtx.getStore();
+  for (let tries = 0, certs = 0; ;) {
+    try { return await follow(url, {}); }
+    catch (e) {
+      if (e.message === 'BLOCKED_PRIVATE' || e.message === 'TOO_MANY_REDIRECTS') throw e;
+      if ((CHAIN.includes(e.code) || BAD_CERT[e.code]) && !issues.has(e.host) && certs++ < 4) { issues.set(e.host, e.code); continue; }
+      if (e.code === 'ENOTFOUND' || tries++) throw e;
+      await new Promise(r => setTimeout(r, 800));
+    }
+  }
 }
 
 export function normalizeUrl(input) {
@@ -169,35 +195,40 @@ async function isBroken(url) {
 }
 
 // ctx: يحتفظ بالملفات المنزّلة ليعيد الفحص الشامل استخدامها
-export async function scan(input, ctx = {}) {
+export const scan = inScan(async function (input, ctx = {}) {
   const u = normalizeUrl(input);
   const host = u.hostname;
   const items = [];
   const add = (group, title, level, detail, fix, extra) => items.push({ group, title, level, detail, fix, ...extra });
 
   // 1) الاتصال الآمن
-  let main, httpsOk = true;
-  try { main = await follow(`https://${host}${u.pathname}`, {}); }
+  let main, httpsErr;
+  try { main = await open(`https://${host}${u.pathname}`); }
   catch (e) {
-    if (e.message === 'BLOCKED_PRIVATE') throw e;
-    httpsOk = false;
-    try { main = await follow(`http://${host}${u.pathname}`, {}); }
-    catch (e2) { throw new Error(e2.message === 'BLOCKED_PRIVATE' ? 'BLOCKED_PRIVATE' : 'UNREACHABLE'); }
+    if (e.message === 'BLOCKED_PRIVATE' || e.message === 'TOO_MANY_REDIRECTS') throw e;
+    httpsErr = e;
+    try { main = await open(`http://${host}${u.pathname}`); }
+    catch (e2) { throw ['BLOCKED_PRIVATE', 'TOO_MANY_REDIRECTS'].includes(e2.message) ? e2 : new Error('UNREACHABLE'); }
   }
+  // الحكم على الصفحة التي وصلها الزائر فعلاً، لا على أول محاولة اتصال
+  const httpsOk = main.finalUrl.startsWith('https:');
+  const issue = main.chain.map(c => tlsCtx.getStore().get(new URL(c.url).hostname)).filter(Boolean).sort((a, b) => CHAIN.includes(a) - CHAIN.includes(b))[0];
   // صفحة خطأ أو صفحة حماية ليست الموقع نفسه، فلا نبني عليها تقريراً
   if (main.status >= 400) throw Object.assign(new Error('SITE_ERROR'), { status: main.status });
-  if (httpsOk) add('أمان', 'الاتصال الآمن HTTPS', 'pass', 'الموقع يعمل عبر https.');
-  else add('أمان', 'الاتصال الآمن HTTPS', 'critical', 'الموقع لا يعمل عبر https أو شهادته غير صالحة.', 'فعّل شهادة SSL من الاستضافة (Let’s Encrypt مجانية).');
+  if (BAD_CERT[issue]) add('أمان', 'شهادة SSL غير صالحة', 'critical', `https مفعّل، لكن ${BAD_CERT[issue]} يظهر للزائر تحذير أمني قبل دخول الموقع.`, 'أصدر شهادة جديدة تشمل نطاقك من لوحة الاستضافة (Let’s Encrypt مجانية).');
+  else if (httpsOk && issue) add('أمان', 'سلسلة شهادة SSL', 'medium', 'https مفعّل، لكن تعذّر ربط شهادته بجهة إصدار معروفة، والغالب أن الشهادة الوسيطة ناقصة. قد يفتح الموقع في المتصفح ويفشل في بعض الأجهزة والتطبيقات.', 'ثبّت الشهادة الوسيطة (Full chain) على الخادم.');
+  else if (httpsOk) add('أمان', 'الاتصال الآمن HTTPS', 'pass', 'الموقع يعمل عبر https.');
+  else if (httpsErr && !NO_TLS.test(httpsErr.code)) add('أمان', 'الاتصال الآمن HTTPS', 'note', 'تعذّر التأكد: لم يستجب https لخوادمنا بعد محاولتين، وقد تكون الحماية تمنع أدوات الفحص.', 'افتح موقعك بـ https من المتصفح. إذا فتح بدون تحذير فلا يلزمك شيء.');
+  else add('أمان', 'الاتصال الآمن HTTPS', 'critical', httpsErr ? 'الخادم لا يقبل الاتصال عبر https.' : 'الموقع يحوّل الزائر من https إلى http غير الآمن.', httpsErr ? 'فعّل شهادة SSL من الاستضافة (Let’s Encrypt مجانية).' : 'أوقف التحويل إلى http من إعدادات الموقع.');
 
   try {
-    const r = await request(`http://${host}/`, { body: false });
-    const loc = r.headers.location || '';
-    if (r.status >= 300 && r.status < 400 && loc.startsWith('https://')) add('أمان', 'التحويل من http إلى https', 'pass', 'الزائر يُحوَّل تلقائياً للاتصال الآمن.');
+    const r = await follow(`http://${host}/`, { body: false });
+    if (r.finalUrl.startsWith('https:')) add('أمان', 'التحويل من http إلى https', 'pass', 'الزائر يُحوَّل تلقائياً للاتصال الآمن.');
     else add('أمان', 'التحويل من http إلى https', 'medium', 'فتح الموقع بـ http لا يحوّل الزائر إلى https.', 'أضف تحويل 301 من http إلى https في إعدادات الاستضافة.');
   } catch { /* http مغلق تماماً = مقبول */ }
 
-  if (httpsOk) {
-    const days = await certDays(host);
+  if (httpsOk && !BAD_CERT[issue]) {
+    const days = await certDays(new URL(main.finalUrl).hostname);
     if (days == null) add('أمان', 'صلاحية شهادة SSL', 'note', 'تعذّر قراءة تاريخ انتهاء الشهادة.');
     else if (days < 14) add('أمان', 'صلاحية شهادة SSL', 'critical', `الشهادة تنتهي خلال ${days} يوم.`, 'جدّد الشهادة أو فعّل التجديد التلقائي.');
     else if (days < 30) add('أمان', 'صلاحية شهادة SSL', 'medium', `الشهادة تنتهي خلال ${days} يوم.`, 'تأكد من تفعيل التجديد التلقائي.');
@@ -207,7 +238,8 @@ export async function scan(input, ctx = {}) {
   // 2) ترويسات الأمان
   const h = main.headers;
   const hdr = (name, title, level, fix) => h[name] ? add('أمان', title, 'pass', 'مفعّلة.') : add('أمان', title, level, 'غير موجودة في استجابة الموقع.', fix);
-  hdr('strict-transport-security', 'ترويسة HSTS', 'medium', 'أضف Strict-Transport-Security: max-age=31536000; includeSubDomains');
+  if (httpsOk && !h['strict-transport-security']) add('أمان', 'ترويسة HSTS', 'medium', 'https شغّال في موقعك. الناقص إعداد إضافي اسمه HSTS يخلي المتصفح يستخدم https دائماً.', 'أضف Strict-Transport-Security: max-age=31536000');
+  else if (httpsOk) hdr('strict-transport-security', 'ترويسة HSTS', 'medium', 'أضف Strict-Transport-Security: max-age=31536000; includeSubDomains');
   hdr('content-security-policy', 'سياسة أمان المحتوى CSP', 'medium', 'أضف Content-Security-Policy تحدد مصادر السكربتات المسموحة.');
   if (h['x-frame-options'] || /frame-ancestors/i.test(h['content-security-policy'] || '')) add('أمان', 'الحماية من التضمين (Clickjacking)', 'pass', 'مفعّلة.');
   else add('أمان', 'الحماية من التضمين (Clickjacking)', 'medium', 'يمكن تضمين موقعك داخل صفحات أخرى.', 'أضف X-Frame-Options: SAMEORIGIN');
@@ -284,12 +316,12 @@ export async function scan(input, ctx = {}) {
   const order = { critical: 0, medium: 1, note: 2, pass: 3 };
   items.sort((a, b) => order[a.level] - order[b.level]);
   return { url: main.finalUrl, host, score, counts, items, legalLocked: legalMissing.length, files: ctx.files, at: Date.now() };
-}
+});
 
 // ================= الفحص الشامل (بعد الدفع) =================
 // يبني على الأساسي، ويزحف حتى 12 صفحة داخلية، ويضيف فحوصات أمنية وتقنية أعمق والمتطلبات السعودية بالتفصيل.
 // كله قراءة فقط مثل أي زائر — بدون أي محاولة اختراق.
-export async function fullScan(input) {
+export const fullScan = inScan(async function (input) {
   const ctx = { deep: true };
   const base = await scan(input, ctx);
   const items = base.items;
@@ -378,7 +410,7 @@ export async function fullScan(input) {
   const order = { critical: 0, medium: 1, note: 2, pass: 3 };
   items.sort((a, b) => order[a.level] - order[b.level]);
   return { ...base, full: true, score, counts, items, legalLocked: 0, pages: pages.length, files: manifest(pages, files), filesTotal: pages.length + total, ai, at: Date.now() };
-}
+});
 
 // ملاحظات الذكاء تختلف قليلاً بين فحص وآخر، فنضع سقفاً لخصمها حتى تبقى الدرجة ثابتة وعادلة
 const AI_CAP = 15;
