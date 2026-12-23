@@ -168,6 +168,8 @@ addEventListener('hashchange', route);
 const fullPrice = $('#fullPrice'), PRICE_HTML = fullPrice.innerHTML;
 function setMe(u) {
   me = u; document.body.classList.toggle('authed', !!u);
+  if (u) try { localStorage.setItem('veroKnown', '1'); } catch { }
+  $('#pickPrice').textContent = u?.owner ? 'مجاني لك' : '29 ر.س';
   // حساب المالك فحصه الشامل مجاني، فلا نعرض له السعر
   fullPrice.innerHTML = u?.owner ? '<span class="blaka">مجاني</span> <small>لحسابك كمالك</small>' : PRICE_HTML;
 }
@@ -176,7 +178,7 @@ function setMe(u) {
 const modal = $('#authModal');
 let otpState = null, resendTimer = null;
 function showPane(id) {
-  $$('.pane').forEach(p => p.hidden = p.id !== id);
+  $$('#authModal .pane').forEach(p => p.hidden = p.id !== id);
   const p = $('#' + id); p.querySelector('.err') && (p.querySelector('.err').textContent = '');
   setTimeout(() => p.querySelector('input:not([type=checkbox])')?.focus(), 60);
 }
@@ -282,18 +284,14 @@ $('#pOtp').addEventListener('submit', async e => {
 $('#logout').addEventListener('click', async () => { await api('/api/logout', {}).catch(() => {}); setMe(null); location.hash = '#home'; route(); toast('تم تسجيل الخروج'); });
 
 /* ================= الفحص ================= */
-function wantScan(url) {
-  if (url) sessionStorage.setItem('veroUrl', url);
-  if (me) { location.hash = '#dashboard'; route(); } else openAuth('signup');
-}
-$('#heroForm').addEventListener('submit', e => { e.preventDefault(); wantScan($('#heroUrl').value.trim()); });
-$$('[data-start]').forEach(b => b.addEventListener('click', () => wantScan()));
-$$('[data-full]').forEach(b => b.addEventListener('click', () => {
-  if (!me) return openAuth('signup');
-  location.hash = '#dashboard'; route();
-  const v = $('#dashUrl').value.trim();
-  v ? openPay(v) : ($('#dashUrl').focus(), toast('اكتب رابط موقعك أولاً، ثم اضغط «الفحص الشامل».'));
-}));
+const goDash = () => { location.hash = '#dashboard'; route(); };
+// من سجّل قبل على هذا الجهاز تظهر له نافذة الدخول، والجديد نافذة التسجيل
+const startAuth = () => { let known; try { known = localStorage.getItem('veroKnown'); } catch { } openAuth(known ? 'login' : 'signup'); };
+const pickPlan = v => { $(`input[name=plan][value=${v}]`).checked = true; syncPlan(); };
+function syncPlan() { $('#dashForm button').textContent = $('input[name=plan]:checked').value === 'full' ? 'متابعة الطلب' : 'افحص الآن'; }
+$$('input[name=plan]').forEach(i => i.addEventListener('change', syncPlan));
+$$('[data-start]').forEach(b => b.addEventListener('click', () => me ? goDash() : startAuth()));
+$$('[data-full]').forEach(b => b.addEventListener('click', () => { pickPlan('full'); me ? (goDash(), $('#dashUrl').focus()) : startAuth(); }));
 
 /* ================= الدفع عبر Moyasar ================= */
 const payModal = $('#payModal');
@@ -311,18 +309,35 @@ function closePay() { payModal.hidden = true; document.body.style.overflow = '';
 payModal.addEventListener('click', e => { if (e.target === payModal || e.target.closest('[data-close]')) closePay(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !payModal.hidden) closePay(); });
 
+const SAR = h => (h / 100).toFixed(h % 100 ? 2 : 0);
+let shop = { pay: false, price: 2900, mode: 'test' }, payUrl = '';
+const loadShop = () => api('/api/config').then(r => { shop = r; }).catch(() => {});
+
+// ملخص الطلب أولاً، ثم الدفع. لا يُنشأ طلب ولا يبدأ فحص قبل تأكيد العميل.
 async function openPay(url) {
-  if (!me) { sessionStorage.setItem('veroUrl', url); return openAuth('signup'); }
-  let o;
-  try { o = await api('/api/orders', { url }); } catch (x) { return toast(x.message); }
-  if (o.free) { me && ($('#dash-view').hidden ? (location.hash = '#dashboard') : 0); return watchOrder(o.orderId, true); }
-  $('#payUrl').textContent = new URL(/^https?:/i.test(url) ? url : 'https://' + url).host;
-  $('#payAmt').textContent = AR((o.amount / 100).toFixed(o.amount % 100 ? 2 : 0));
-  $('#testNote').hidden = o.mode !== 'test';
-  $('#payErr').textContent = '';
-  const box = payModal.querySelector('.mysr-form'); box.innerHTML = '';
-  payModal.hidden = false; document.body.style.overflow = 'hidden';
+  if (!me) return openAuth('signup');
+  let host; try { host = new URL(/^https?:/i.test(url) ? url : 'https://' + url).host; if (!host.includes('.')) throw 0; } catch { return toast('الرابط غير صحيح.'); }
+  await loadShop();
+  payUrl = url;
+  const free = me.owner, go = $('#payGo');
+  $('#payUrl').textContent = host;
+  $('#payAmt').textContent = SAR(shop.price);
+  $('#payOff').hidden = !free; $('#payOffAmt').textContent = '-' + SAR(shop.price);
+  $('#payTot').textContent = free ? '0' : SAR(shop.price);
+  $('#testNote').hidden = free || !shop.pay || shop.mode !== 'test';
+  $('#payBy').hidden = free || !shop.pay;
+  $('#payErr').textContent = free || shop.pay ? '' : 'الدفع الإلكتروني غير متاح حالياً. لن يُخصم منك أي مبلغ.';
+  $('.mysr-form').hidden = true; $('.mysr-form').innerHTML = '';
+  go.hidden = false; go.disabled = !free && !shop.pay;
+  go.textContent = free ? 'أكّد الطلب وابدأ الفحص' : 'متابعة للدفع';
+  payModal.hidden = false; document.body.style.overflow = 'hidden'; go.focus();
+}
+$('#payGo').addEventListener('click', async () => {
+  const go = $('#payGo'), box = $('.mysr-form'); go.disabled = true; $('#payErr').textContent = '';
   try {
+    const o = await api('/api/orders', { url: payUrl });
+    if (o.free) { closePay(); return watchOrder(o.orderId, true); }
+    go.hidden = true; box.hidden = false;
     await loadMoyasar();
     const methods = ['creditcard', 'stcpay']; if (o.applePay) methods.splice(1, 0, 'applepay');
     Moyasar.init({
@@ -333,8 +348,8 @@ async function openPay(url) {
       ...(o.applePay ? { apple_pay: { country: 'SA', label: 'VERO', validate_merchant_url: 'https://api.moyasar.com/v1/applepay/initiate' } } : {}),
       on_failure: e => { $('#payErr').textContent = typeof e === 'string' ? e : (e?.message || 'لم يكتمل الدفع.'); }
     });
-  } catch (x) { $('#payErr').textContent = x.message; }
-}
+  } catch (x) { $('#payErr').textContent = x.message; go.hidden = false; go.disabled = false; box.hidden = true; }
+});
 
 // الرجوع من Moyasar: ?order=… أو ?payfail=…
 async function afterPayment() {
@@ -352,7 +367,7 @@ async function watchOrder(oid, free) {
   for (let i = 0; i < 270; i++) {
     try {
       const r = await api('/api/orders/' + oid);
-      if (r.order.status === 'done' && r.result) { showResult(r.result); loadHistory(); toast(free ? 'جهز التقرير الشامل' : 'أرسلنا إيصال الدفع على إيميلك'); return; }
+      if (r.order.status === 'done' && r.result) { showResult(r.result); loadHistory(); loadOrders(); toast(free ? 'جهز التقرير الشامل' : 'أرسلنا إيصال الدفع على إيميلك'); return; }
       if (r.order.status === 'scan_failed') {
         area.innerHTML = `<div class="card scanning"><div class="stageTxt">تعذّر إكمال الفحص الشامل.</div><p class="muted">${free ? 'أعد المحاولة.' : 'دفعتك محفوظة، أعد المحاولة بدون دفع.'}</p><button class="btn w" type="button" id="retryFull">أعد الفحص</button></div>`;
         $('#retryFull').onclick = async () => { await api(`/api/orders/${oid}/retry`, {}).catch(x => toast(x.message)); watchOrder(oid, free); };
@@ -367,14 +382,13 @@ function renderDash() {
   $('#uname').textContent = me.name;
   $('#mkPref').checked = !!me.marketing;
   loadHistory();
-  const pending = sessionStorage.getItem('veroUrl');
-  if (pending) { sessionStorage.removeItem('veroUrl'); $('#dashUrl').value = pending; runScan(pending); }
+  loadOrders();
 }
 $('#mkPref').addEventListener('change', async e => {
   try { await api('/api/preferences', { marketing: e.target.checked }); me.marketing = e.target.checked ? 1 : 0; toast(e.target.checked ? 'سترسل لك النصائح والعروض كل يومين' : 'أوقفنا الرسائل الإعلانية'); }
   catch (x) { toast(x.message); e.target.checked = !e.target.checked; }
 });
-$('#dashForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#dashUrl').value.trim(); if (v) runScan(v); });
+$('#dashForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#dashUrl').value.trim(); if (!v) return $('#dashUrl').focus(); $('input[name=plan]:checked').value === 'full' ? openPay(v) : runScan(v); });
 
 const STAGES = ['نتصل بموقعك…', 'نفحص شهادة SSL…', 'نقرأ ترويسات الأمان…', 'نقيس سرعة التحميل…', 'نتحقق من الروابط…', 'ننزّل ملفات الموقع ونقرأها…', 'نجهّز التقرير…'];
 async function runScan(url) {
@@ -430,12 +444,20 @@ function showResult(r) {
 async function loadHistory() {
   try {
     const { scans } = await api('/api/scans');
-    $('#history').innerHTML = scans.length ? scans.map(s => `<button type="button" data-id="${s.id}"><span dir="ltr">${esc(new URL(s.url).host)}</span><span class="muted small">${new Date(s.created_at).toLocaleString('ar-SA')}</span><span>${s.kind === 'full' ? '<span class="chip pass">شامل</span> ' : ''}<span class="nums" style="font-size:24px">${AR(s.score)}</span></span></button>`).join('')
+    $('#history').innerHTML = scans.length ? scans.map(s => `<button type="button" data-id="${s.id}"><span dir="ltr">${esc(new URL(s.url).host)}</span><span class="muted small">${new Date(s.created_at).toLocaleString('ar-SA-u-nu-latn-ca-gregory', { dateStyle: 'medium', timeStyle: 'short' })}</span><span>${s.kind === 'full' ? '<span class="chip pass">شامل</span> ' : ''}<span class="nums" style="font-size:24px">${AR(s.score)}</span></span></button>`).join('')
       : '<p class="muted">لا توجد فحوصات بعد.</p>';
   } catch { }
 }
-$('#history').addEventListener('click', async e => {
-  const b = e.target.closest('[data-id]'); if (!b) return;
+const OST = { paid: ['مؤكد', 'pass'], scanning: ['جارٍ الفحص', 'note'], done: ['مكتمل', 'pass'], scan_failed: ['تعذّر الفحص', 'critical'] };
+async function loadOrders() {
+  try {
+    const { orders } = await api('/api/orders');
+    $('#ordersBox').hidden = !orders.length;
+    $('#orders').innerHTML = orders.map(o => `<button type="button" data-id="${o.scan_id || ''}"><span><span class="nums small">#${esc(o.id.slice(0, 8).toUpperCase())}</span> <span dir="ltr">${esc(new URL(o.url).host)}</span></span><span class="muted small">${new Date(o.created_at).toLocaleString('ar-SA-u-nu-latn-ca-gregory', { dateStyle: 'medium', timeStyle: 'short' })}</span><span><span class="chip ${OST[o.status][1]}">${OST[o.status][0]}</span> <span class="nums">${SAR(o.amount)}</span> ر.س</span></button>`).join('');
+  } catch { }
+}
+for (const id of ['#history', '#orders']) $(id).addEventListener('click', async e => {
+  const b = e.target.closest('[data-id]'); if (!b?.dataset.id) return;
   try { const r = await api('/api/scans/' + b.dataset.id); showResult(r.result); scrollTo({ top: 0, behavior: RM ? 'auto' : 'smooth' }); } catch (x) { toast(x.message); }
 });
 
@@ -443,6 +465,7 @@ $('#history').addEventListener('click', async e => {
 (async () => {
   try { const r = await api('/api/me'); setMe(r.user); } catch { setMe(null); }
   const back = /[?&](order|payfail)=/.test(location.search);
+  if (me && !location.hash && !back) history.replaceState(null, '', '#dashboard'); // مسجّل على هذا الجهاز: لوحته مباشرة
   if (back) document.querySelector('#intro')?.remove(), $('#brand img').style.opacity = 1, heroIn();
   route(); onScroll();
   requestAnimationFrame(() => markNav(null));

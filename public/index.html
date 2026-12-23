@@ -53,11 +53,11 @@
     <div class="hin" id="hin">
       <h1 class="split" id="heroH1"><span class="sw">أطلق موقعك وأنت مطمئن</span><br><span class="blaka shine">قبل الإطلاق، لا بعده</span></h1>
       <p class="sub">فحص تقني وأمني وقانوني يكشف المشاكل والمخالفات قبل ما يشوفها عملاؤك، مع تقرير واضح وطريقة إصلاح لكل ملاحظة.</p>
-      <form class="scanbar" id="heroForm">
-        <label for="heroUrl" class="sr">رابط موقعك</label>
-        <input id="heroUrl" dir="ltr" placeholder="your-store.sa" autocomplete="url" inputmode="url">
-        <button class="btn w magnet" type="submit">افحص مجاناً</button>
-      </form>
+      <div class="herocta">
+        <button class="btn w magnet big guest" data-start type="button">سجّل وابدأ مجاناً</button>
+        <button class="btn g big guest" data-open="login" type="button">عندي حساب</button>
+        <a class="btn w magnet big member" href="#dashboard">ادخل لوحتك</a>
+      </div>
       <div class="typer" aria-hidden="true">vero scan <b id="typer"></b><i></i></div>
       <div class="mouse" aria-hidden="true"></div>
     </div>
@@ -154,8 +154,12 @@
 <main id="dash-view" hidden>
   <div class="dash">
     <div class="dhead">
-      <div><h1 class="hi">أهلاً <span id="uname"></span></h1><p class="muted">اكتب رابط موقعك وابدأ الفحص الأساسي المجاني.</p></div>
+      <div><h1 class="hi">أهلاً <span id="uname"></span></h1><p class="muted">اختر نوع الفحص واكتب رابط موقعك.</p></div>
       <label class="switch"><input type="checkbox" id="mkPref"><span></span>أرسلوا لي نصائح وعروض كل يومين</label>
+    </div>
+    <div class="picks" role="radiogroup" aria-label="نوع الفحص">
+      <label class="pick"><input type="radio" name="plan" value="basic" form="dashForm" checked><span><b>الفحص الأساسي</b><em>مجاني</em><small>فحص تقني مبدئي وتقرير مختصر</small></span></label>
+      <label class="pick"><input type="radio" name="plan" value="full" form="dashForm"><span><b>الفحص الشامل</b><em id="pickPrice"></em><small>ذكاء اصطناعي ومتطلبات سعودية وتقرير تفصيلي</small></span></label>
     </div>
     <form class="scanbar wide" id="dashForm">
       <label for="dashUrl" class="sr">رابط موقعك</label>
@@ -164,6 +168,7 @@
     </form>
     <div id="scanArea"></div>
     <section class="history"><h2>فحوصاتك السابقة</h2><div id="history" class="hist"></div></section>
+    <section class="history" id="ordersBox" hidden><h2>طلباتك</h2><div id="orders" class="hist"></div></section>
   </div>
 </main>
 
@@ -233,16 +238,20 @@
   <div class="mbox pay" role="dialog" aria-modal="true" aria-labelledby="payTitle">
     <button class="x" data-close type="button" aria-label="إغلاق">×</button>
     <div class="pane">
-      <h2 id="payTitle">الفحص الشامل</h2>
+      <h2 id="payTitle">إتمام الطلب</h2>
       <div class="sum">
         <div><span class="muted">الموقع</span><b dir="ltr" id="payUrl"></b></div>
-        <div><span class="muted">المبلغ</span><b><span class="nums" id="payAmt"></span> ر.س</b></div>
+        <div><span class="muted">الخدمة</span><b>الفحص الشامل، لمرة واحدة</b></div>
+        <div><span class="muted">السعر</span><b><span class="nums" id="payAmt"></span> ر.س</b></div>
+        <div id="payOff" hidden><span class="muted">خصم المالك</span><b style="color:var(--brand)"><span class="nums" id="payOffAmt"></span> ر.س</b></div>
+        <div class="tot"><span>الإجمالي</span><b><span class="nums" id="payTot"></span> ر.س</b></div>
       </div>
       <ul class="incl"><li>زحف حتى 12 صفحة من موقعك</li><li>فحص أمني وتقني أعمق</li><li>المتطلبات القانونية والتجارية السعودية بالتفصيل</li></ul>
       <p class="testnote" id="testNote" hidden>وضع التجربة: لن يُخصم أي مبلغ حقيقي.</p>
-      <div class="mysr-form"></div>
+      <button class="btn w full" type="button" id="payGo"></button>
+      <div class="mysr-form" hidden></div>
       <p class="err" role="alert" id="payErr"></p>
-      <p class="muted small" style="text-align:center">الدفع الآمن عبر Moyasar — مدى، Visa، Mastercard، STC Pay</p>
+      <p class="muted small" style="text-align:center" id="payBy">الدفع الآمن عبر Moyasar — مدى، Visa، Mastercard، STC Pay</p>
     </div>
   </div>
 </div>

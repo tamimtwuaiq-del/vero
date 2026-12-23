@@ -80,17 +80,48 @@ function consumeOtp(email, purpose, code) {
 }
 
 // ---------- الجلسات ----------
-const SESSION_TTL = 30 * 24 * 3600 * 1000;
+const SESSION_TTL = 180 * 24 * 3600 * 1000;
+const cookie = (name, value, age) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${APP_URL.startsWith('https') ? '; Secure' : ''}`;
+// هوية الجهاز: كوكي مشفّر (AES-256-GCM) يعيد الحساب والجلسة إذا مسحت الاستضافة قاعدة البيانات (Render المجاني يمسحها عند النوم والنشر).
+// المفتاح من SESSION_SECRET، أو يُشتق من مفتاح ثابت موجود في إعدادات الخادم.
+const secretSrc = process.env.SESSION_SECRET || process.env.BREVO_API_KEY || process.env.ANTHROPIC_API_KEY || crypto.randomBytes(32).toString('hex');
+const DEVICE_KEY = crypto.createHmac('sha256', secretSrc).update('vero-device-v1').digest();
+function sealDevice(u) {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', DEVICE_KEY, iv);
+  const body = Buffer.concat([c.update(JSON.stringify({ n: u.name, e: u.email, h: u.pass_hash, t: u.unsub_token, c: u.created_at, x: now() + SESSION_TTL }), 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64url');
+}
+function openDevice(v) {
+  try {
+    const b = Buffer.from(v, 'base64url'), d = crypto.createDecipheriv('aes-256-gcm', DEVICE_KEY, b.subarray(0, 12), { authTagLength: 16 });
+    d.setAuthTag(b.subarray(12, 28));
+    const o = JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'));
+    return o.x > now() ? o : null;
+  } catch { return null; }
+}
+// يرجع رقم المستخدم إذا كان الجهاز موثوقاً. تغيير كلمة المرور يلغي الأجهزة القديمة.
+function restoreDevice(req) {
+  const v = readCookie(req, 'vero_d'), d = v && openDevice(v); if (!d) return null;
+  const u = db.prepare('SELECT * FROM users WHERE email = ?').get(d.e);
+  if (u?.verified) return u.pass_hash === d.h ? u.id : null;
+  // الرسائل الإعلانية تعود متوقفة: لا نعرف إن كان ألغاها قبل مسح البيانات
+  if (u) { db.prepare('UPDATE users SET name = ?, pass_hash = ?, verified = 1, marketing = 0 WHERE id = ?').run(d.n, d.h, u.id); return u.id; }
+  return Number(db.prepare('INSERT INTO users (name, email, pass_hash, verified, marketing, unsub_token, created_at) VALUES (?,?,?,1,0,?,?)').run(d.n, d.e, d.h, d.t, d.c).lastInsertRowid);
+}
 function startSession(res, userId) {
   const token = crypto.randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?,?,?)').run(sha(token), userId, now() + SESSION_TTL);
-  res.append('Set-Cookie', `vero=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL / 1000}${APP_URL.startsWith('https') ? '; Secure' : ''}`);
+  res.append('Set-Cookie', cookie('vero', token, SESSION_TTL / 1000));
+  res.append('Set-Cookie', cookie('vero_d', sealDevice(db.prepare('SELECT * FROM users WHERE id = ?').get(userId)), SESSION_TTL / 1000));
 }
-function getToken(req) { return (req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith('vero='))?.slice(5); }
+const readCookie = (req, n) => (req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith(n + '='))?.slice(n.length + 1);
+const getToken = req => readCookie(req, 'vero');
 function auth(req, res, next) {
   const t = getToken(req);
   const s = t && db.prepare('SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?').get(sha(t), now());
-  const u = s && db.prepare('SELECT id, name, email, marketing FROM users WHERE id = ?').get(s.user_id);
+  let uid = s?.user_id;
+  if (!uid && (uid = restoreDevice(req))) startSession(res, uid);
+  const u = uid && db.prepare('SELECT id, name, email, marketing FROM users WHERE id = ?').get(uid);
   if (!u) return fail(res, 401, 'سجّل الدخول أولاً.');
   req.user = u; next();
 }
@@ -171,7 +202,8 @@ app.post('/api/reset', (req, res) => {
 
 app.post('/api/logout', (req, res) => {
   const t = getToken(req); if (t) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(t));
-  res.append('Set-Cookie', 'vero=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  res.append('Set-Cookie', cookie('vero', '', 0));
+  res.append('Set-Cookie', cookie('vero_d', '', 0));
   res.json({ ok: true });
 });
 
@@ -234,6 +266,10 @@ app.post('/api/moyasar/webhook', async (req, res) => {
   res.status(200).json({ ok: true });
 });
 
+app.get('/api/orders', auth, (req, res) => {
+  const orders = db.prepare("SELECT id, url, amount, status, pay_method, scan_id, created_at FROM orders WHERE user_id = ? AND status != 'pending' ORDER BY created_at DESC LIMIT 30").all(req.user.id);
+  res.json({ ok: true, orders });
+});
 app.get('/api/orders/:id', auth, (req, res) => {
   const o = db.prepare('SELECT id, url, status, scan_id, amount, paid_at FROM orders WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   if (!o) return fail(res, 404, 'الطلب غير موجود.');

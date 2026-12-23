@@ -312,3 +312,13 @@ h2{font-size:clamp(32px,4.4vw,52px)}
 .aibox .aih{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.aibox p{margin:12px 0}.aibox ol{margin:6px 0 12px;padding-inline-start:22px}
 .fbox summary{cursor:pointer}.frow{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font:13px ui-monospace,Consolas,monospace}
 .frow>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left}
+.herocta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}.btn.big{font-size:20px;padding:16px 34px}
+.picks{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:24px}
+.pick{cursor:pointer}.pick input{position:absolute;opacity:0;pointer-events:none}
+.pick>span{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:18px 20px;border-radius:20px;background:var(--panel);border:1px solid var(--line);transition:border-color .25s,box-shadow .25s;height:100%}
+.pick b{font-size:21px}.pick em{font-style:normal;font-weight:700;color:var(--brand);font-size:19px}.pick small{grid-column:1/-1;color:var(--mute);font-size:15px}
+.pick:hover>span,.pick input:checked+span{border-color:var(--brand)}.pick input:checked+span{box-shadow:0 0 0 4px rgba(0,226,165,.14)}
+.pick input:focus-visible+span{outline:2px solid var(--brand);outline-offset:3px}
+.sum .tot{border-top:1px solid var(--line);padding-top:12px;margin-top:4px;font-size:1.15em}
+#payGo[hidden],.mysr-form[hidden],#payOff[hidden]{display:none}#payGo:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:640px){.picks{grid-template-columns:1fr}}

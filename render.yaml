@@ -13,6 +13,9 @@ services:
       # الوضع التجريبي مُطفأ: رمز التحقق يُرسل فعلياً إلى البريد.
       - key: DEMO_SHOW_CODE
         value: "0"
+      # يبقي المستخدم مسجّل الدخول على جهازه بعد كل نشر
+      - key: SESSION_SECRET
+        generateValue: true
       # الإرسال عبر Brevo (HTTPS) لأن خطة Render المجانية تحجب منافذ SMTP.
       # تُدخل قيمها من لوحة Render > Environment.
       - key: BREVO_API_KEY
